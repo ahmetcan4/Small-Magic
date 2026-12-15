@@ -109,6 +109,39 @@ export class PhysicsWorld {
     rec.body.applyImpulse({ x: ix, y: iy, z: iz }, true);
   }
 
+  /**
+   * Drives a dynamic body toward a target using a damped spring impulse.
+   * Unlike teleport-based holding, this preserves collision response and lets
+   * the object lag, swing, and settle naturally while being carried.
+   */
+  public applySpringForceToBody(
+    id: string,
+    target: { x: number; y: number; z: number },
+    dt: number,
+    stiffness = 34,
+    damping = 11,
+    maxAcceleration = 72,
+  ): void {
+    const rec = this.bodies.get(id);
+    if (!rec || rec.body.isFixed() || dt <= 0) return;
+
+    const body = rec.body;
+    const position = body.translation();
+    const velocity = body.linvel();
+    const ax = (target.x - position.x) * stiffness - velocity.x * damping;
+    const ay = (target.y - position.y) * stiffness - velocity.y * damping;
+    const az = (target.z - position.z) * stiffness - velocity.z * damping;
+    const magnitude = Math.sqrt(ax * ax + ay * ay + az * az);
+    const scale = magnitude > maxAcceleration ? maxAcceleration / magnitude : 1;
+    const mass = Math.max(0.1, rec.mass);
+
+    body.wakeUp();
+    body.applyImpulse(
+      { x: ax * scale * mass * dt, y: ay * scale * mass * dt, z: az * scale * mass * dt },
+      true,
+    );
+  }
+
   public setBodyHoldPosition(
     id: string,
     pos: { x: number; y: number; z: number } | null,
