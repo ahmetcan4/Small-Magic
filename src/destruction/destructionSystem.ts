@@ -51,12 +51,13 @@ export interface DestructibleEntity {
 interface PooledDebris {
   active: boolean;
   mesh: THREE.Mesh;
-  vel: THREE.Vector3;
-  rotVel: THREE.Vector3;
+  body: RAPIER.RigidBody;
   ttl: number;
 }
 
-const MAX_DEBRIS = 90;
+// A bounded rigid-body pool keeps nearby destruction physical without allowing
+// repeated explosions to create an unbounded number of Rapier bodies.
+const MAX_DEBRIS = 48;
 
 export class DestructionSystem {
   public entities: DestructibleEntity[] = [];
@@ -91,11 +92,25 @@ export class DestructionSystem {
       mesh.visible = false;
       mesh.castShadow = true;
       this.group.add(mesh);
+      const debrisId = `destruction_debris_${i}`;
+      const body = this.physics.addDynamicBox(
+        debrisId,
+        0,
+        -120,
+        0,
+        0.18,
+        0.18,
+        0.18,
+        0.45,
+        'debris',
+        false,
+        { density: 0.45, friction: 0.62, restitution: 0.16 },
+      );
+      body.sleep();
       this.debrisPool.push({
         active: false,
         mesh,
-        vel: new THREE.Vector3(),
-        rotVel: new THREE.Vector3(),
+        body,
         ttl: 0,
       });
     }
@@ -562,7 +577,11 @@ export class DestructionSystem {
       const dir = pos.clone().sub(impactOrigin).normalize();
       for (const d of this.debrisPool) {
         if (d.active && d.mesh.position.distanceTo(pos) < 1.8) {
-          d.vel.addScaledVector(dir, 5.5);
+          d.body.wakeUp();
+          d.body.applyImpulse(
+            { x: dir.x * 2.5, y: dir.y * 2.5, z: dir.z * 2.5 },
+            true,
+          );
         }
       }
     }
@@ -580,19 +599,22 @@ export class DestructionSystem {
       d.active = true;
       d.ttl = 2.6 + Math.random() * 1.1;
       d.mesh.visible = true;
-      d.mesh.position.set(
-        origin.x + (Math.random() - 0.5) * 0.9,
-        origin.y + Math.random() * 0.8,
-        origin.z + (Math.random() - 0.5) * 0.9,
+      const x = origin.x + (Math.random() - 0.5) * 0.9;
+      const y = origin.y + Math.random() * 0.8;
+      const z = origin.z + (Math.random() - 0.5) * 0.9;
+      d.body.setTranslation({ x, y, z }, true);
+      d.body.setLinvel(
+        { x: (Math.random() - 0.5) * 11, y: 4 + Math.random() * 8, z: (Math.random() - 0.5) * 11 },
+        true,
       );
+      d.body.setAngvel(
+        { x: Math.random() * 8, y: Math.random() * 8, z: Math.random() * 8 },
+        true,
+      );
+      d.body.wakeUp();
       d.mesh.scale.setScalar(0.6 + Math.random() * 0.8);
       (d.mesh.material as THREE.MeshToonMaterial).color.set(colorHex);
-      d.vel.set(
-        (Math.random() - 0.5) * 11,
-        4 + Math.random() * 8,
-        (Math.random() - 0.5) * 11,
-      );
-      d.rotVel.set(Math.random() * 8, Math.random() * 8, Math.random() * 8);
+      d.mesh.position.set(x, y, z);
       spawned++;
       activeCount++;
       if (spawned >= count) break;
@@ -691,20 +713,16 @@ export class DestructionSystem {
       if (d.ttl <= 0) {
         d.active = false;
         d.mesh.visible = false;
+        d.body.setTranslation({ x: 0, y: -120, z: 0 }, false);
+        d.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+        d.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+        d.body.sleep();
         continue;
       }
-      d.vel.y -= 20 * dt;
-      d.mesh.position.addScaledVector(d.vel, dt);
-      d.mesh.rotation.x += d.rotVel.x * dt;
-      d.mesh.rotation.y += d.rotVel.y * dt;
-
-      const gy = groundHeightAt(d.mesh.position.x, d.mesh.position.z) + 0.18;
-      if (d.mesh.position.y < gy) {
-        d.mesh.position.y = gy;
-        d.vel.y = Math.abs(d.vel.y) * 0.35;
-        d.vel.x *= 0.72;
-        d.vel.z *= 0.72;
-      }
+      const t = d.body.translation();
+      const r = d.body.rotation();
+      d.mesh.position.set(t.x, t.y, t.z);
+      d.mesh.quaternion.set(r.x, r.y, r.z, r.w);
     }
   }
 }
