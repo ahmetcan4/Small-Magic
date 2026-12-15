@@ -464,17 +464,43 @@ export class DestructionSystem {
   }
 
   private syncSurfaceVisual(ent: DestructibleEntity): void {
+    const spec = MATERIAL_PROPERTIES[ent.sim.material];
+    this.physics.setBodyMaterialProperties(ent.id, spec.friction, spec.restitution);
+
     const surface = ent.mesh.getObjectByName('water_surface') as THREE.Mesh | undefined;
     if (surface && surface.material instanceof THREE.MeshPhysicalMaterial) {
       if (ent.sim.material === 'ice') {
         surface.material.color.set('#bae6fd');
         surface.material.emissive.set('#0284c7');
-        this.physics.setBodyFriction(ent.id, 0.04);
+        surface.material.roughness = 0.16;
+        surface.material.opacity = 0.88;
       } else {
         surface.material.color.set('#0ea5e9');
         surface.material.emissive.set('#0284c7');
-        this.physics.setBodyFriction(ent.id, 0.25);
+        surface.material.roughness = 0.08;
+        surface.material.opacity = 0.78;
       }
+    }
+
+    // Ice blocks can melt as well as basin water can freeze. Keep their
+    // physical material appearance in sync with the material-state transition.
+    if (ent.kind === 'ice_block' || ent.kind === 'ice_barrier') {
+      ent.mesh.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh || !(mesh.material instanceof THREE.MeshPhysicalMaterial)) return;
+        if (ent.sim.material === 'water') {
+          mesh.material.color.set('#0ea5e9');
+          mesh.material.emissive.set('#0284c7');
+          mesh.material.roughness = 0.08;
+          mesh.material.opacity = 0.72;
+        } else {
+          mesh.material.color.set('#7dd3fc');
+          mesh.material.emissive.set('#0369a1');
+          mesh.material.roughness = 0.12;
+          mesh.material.opacity = 0.85;
+        }
+        mesh.material.needsUpdate = true;
+      });
     }
   }
 
