@@ -168,6 +168,17 @@ export class PhysicsWorld {
     }
   }
 
+  public setBodyMaterialProperties(id: string, friction: number, restitution: number): void {
+    const rec = this.bodies.get(id);
+    if (!rec) return;
+    const count = rec.body.numColliders();
+    for (let i = 0; i < count; i++) {
+      const collider = rec.body.collider(i);
+      collider.setFriction(Math.max(0, friction));
+      collider.setRestitution(Math.max(0, Math.min(1, restitution)));
+    }
+  }
+
   public removeBody(id: string): void {
     const rec = this.bodies.get(id);
     if (!rec) return;
