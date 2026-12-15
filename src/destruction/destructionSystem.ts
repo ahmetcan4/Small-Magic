@@ -327,6 +327,11 @@ export class DestructionSystem {
           density: spec.density,
           friction: spec.friction,
           restitution: spec.restitution,
+          shape: kind === 'explosive_barrel'
+            ? 'cylinder'
+            : kind === 'boulder' || kind === 'glass_prism' || kind === 'crystal'
+              ? 'ball'
+              : 'cuboid',
         },
       );
 
