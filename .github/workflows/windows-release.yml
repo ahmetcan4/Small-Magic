@@ -1,0 +1,33 @@
+name: Windows Release Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feature/ethereal-requiem-release"]
+    tags: ["v*"]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - run: npm install
+      - run: npm run lint
+      - run: npm test
+      - name: Build Tauri installers (NSIS + MSI)
+        run: npx tauri build --config desktop/src-tauri/tauri.conf.json --bundles nsis,msi
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: small-magic-windows-x64
+          if-no-files-found: error
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/msi/*.msi
