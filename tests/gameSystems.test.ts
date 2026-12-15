@@ -408,7 +408,7 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
     expect(wallEval.spawnFragments).toBe(true);
   });
 
-  it('TEST 8: .er-spell import validates nodeGraph spells and blocks scripts, proto pollution, and oversized caps', () => {
+  it('TEST 9: .er-spell import validates nodeGraph spells and blocks scripts, proto pollution, and oversized caps', () => {
     const graphSpell = compileNodeGraphToSpell(
       createConditionalLightningWetGraph(),
       COMMUNITY_SHOWCASE_SPELLS[0],
@@ -433,7 +433,7 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
     expect(parseAndValidateErSpell(expensivePayload).ok).toBe(false);
   });
 
-  it('TEST 12: enemies take amplified damage from elemental weaknesses and wet lightning conduction', () => {
+  it('TEST 10: enemies take amplified damage from elemental weaknesses and wet lightning conduction', () => {
     const weakMult = computeElementalMultiplier('lightning', 'lightning', 'earth');
     const resistMult = computeElementalMultiplier('earth', 'lightning', 'earth');
     expect(weakMult).toBeGreaterThan(1.4);
@@ -445,7 +445,7 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
     expect(wetConductedDmg).toBeGreaterThan(baseDmg);
   });
 
-  it('TEST 10: branching evolution trees modify split projectiles, radius, and damage', () => {
+  it('TEST 11: branching evolution trees modify split projectiles, radius, and damage', () => {
     const fireball = SPELLS.fireball;
     const branchA = applyEvolutionBranchToSpell(fireball, { fireball: 'a' });
     const branchB = applyEvolutionBranchToSpell(fireball, { fireball: 'b' });
@@ -457,7 +457,7 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
     expect(branchB.spell.physicsForce).toBeGreaterThan(fireball.physicsForce);
   });
 
-  it('TEST 11: save/load roundtrip preserves level, research XP, evolution branches, customSpells, and language', () => {
+  it('TEST 12: save/load roundtrip preserves level, research XP, evolution branches, customSpells, and language', () => {
     const save = createNewGameSave('slot_3');
     save.level = 14;
     save.gold = 920;
