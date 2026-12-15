@@ -64,6 +64,7 @@ export class DestructionSystem {
   public particleCap = MAX_DEBRIS;
 
   private debrisPool: PooledDebris[] = [];
+  private readonly grabRaycaster = new THREE.Raycaster();
   private group = new THREE.Group();
   private onExplosionCallback?: (pos: THREE.Vector3, radius: number, damage: number, element: ElementType) => void;
   private onBrokenCallback?: (kind: DestructibleKind, pos: THREE.Vector3) => void;
@@ -386,23 +387,40 @@ export class DestructionSystem {
   }
 
   public grabNearest(playerPos: THREE.Vector3, forward: THREE.Vector3): DestructibleEntity | null {
-    if (this.heldEntityId) return null;
-    const lookPoint = playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)).addScaledVector(forward, 1.4);
-    let best: DestructibleEntity | null = null;
-    let bestDist = 4.6;
-    for (const ent of this.entities) {
-      if (ent.broken || !ent.grabbable || ent.body.isFixed()) continue;
-      const d = ent.mesh.position.distanceTo(lookPoint);
-      if (d < bestDist) {
-        bestDist = d;
-        best = ent;
-      }
+    if (this.heldEntityId || forward.lengthSq() < 0.0001) return null;
+
+    // Aim from eye height and select the first visible object surface, rather
+    // than grabbing whichever object's center happens to be nearest.
+    const origin = playerPos.clone().add(new THREE.Vector3(0, 1.1, 0));
+    const direction = forward.clone().normalize();
+    this.grabRaycaster.set(origin, direction);
+    this.grabRaycaster.near = 0.15;
+    this.grabRaycaster.far = 6.5;
+
+    const visibleTargets = this.entities
+      .filter((ent) => !ent.broken && ent.mesh.visible)
+      .map((ent) => ent.mesh);
+    const intersections = this.grabRaycaster.intersectObjects(visibleTargets, true);
+    const firstHit = intersections[0];
+    if (!firstHit) return null;
+
+    // Resolve a hit on any child mesh back to its owning destructible entity.
+    let node: THREE.Object3D | null = firstHit.object;
+    let hitEntity: DestructibleEntity | undefined;
+    while (node && !hitEntity) {
+      hitEntity = this.entities.find((ent) => ent.mesh === node);
+      node = node.parent;
     }
-    if (best) {
-      this.heldEntityId = best.id;
-      best.body.wakeUp();
+
+    // Fixed/non-grabbable objects still block the ray, preventing selection
+    // through pillars, walls, or other foreground props.
+    if (!hitEntity || hitEntity.broken || !hitEntity.grabbable || hitEntity.body.isFixed()) {
+      return null;
     }
-    return best;
+
+    this.heldEntityId = hitEntity.id;
+    hitEntity.body.wakeUp();
+    return hitEntity;
   }
 
   public getHeldEntity(): DestructibleEntity | null {
