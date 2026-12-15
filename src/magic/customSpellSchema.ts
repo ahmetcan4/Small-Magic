@@ -40,6 +40,9 @@ const VALID_STATUSES: ReadonlyArray<StatusEffectType | 'none'> = [
   'burning',
   'frozen',
   'shocked',
+  'wet',
+  'stunned',
+  'molten',
   'lifted',
   'gravity_pulled',
   'time_slowed',
@@ -277,6 +280,19 @@ export function parseAndValidateErSpell(rawInput: string): SpellValidationResult
     );
   }
 
+  let cleanGraph: CustomSpellData['nodeGraph'] | undefined;
+  if (raw.nodeGraph && typeof raw.nodeGraph === 'object' && !Array.isArray(raw.nodeGraph)) {
+    const ng = raw.nodeGraph as { nodes?: unknown; edges?: unknown };
+    if (Array.isArray(ng.nodes) && Array.isArray(ng.edges) && ng.nodes.length <= 24 && ng.edges.length <= 36) {
+      cleanGraph = {
+        nodes: ng.nodes.slice(0, 24) as NonNullable<CustomSpellData['nodeGraph']>['nodes'],
+        edges: ng.edges.slice(0, 36) as NonNullable<CustomSpellData['nodeGraph']>['edges'],
+      };
+    } else {
+      errors.push('nodeGraph exceeds maximum node (24) or edge (36) limits.');
+    }
+  }
+
   if (errors.length > 0) {
     return { ok: false, spell: null, errors, complexityScore };
   }
@@ -305,6 +321,7 @@ export function parseAndValidateErSpell(rawInput: string): SpellValidationResult
     collection,
     favorite: Boolean(raw.favorite),
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt.slice(0, 40) : new Date().toISOString(),
+    ...(cleanGraph ? { nodeGraph: cleanGraph } : {}),
   };
 
   return { ok: true, spell: cleanSpell, errors: [], complexityScore };

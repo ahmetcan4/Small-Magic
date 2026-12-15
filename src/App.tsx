@@ -169,6 +169,10 @@ export default function App() {
         <MainMenu
           saveSlots={saveSlots}
           backendLabel={hud?.rendererBackend ?? 'WebGL2'}
+          language={saveData.settings.language ?? 'en'}
+          onChangeLanguage={(lang) =>
+            handleUpdateSettings({ ...saveData.settings, language: lang })
+          }
           onNewGame={handleNewGame}
           onContinue={handleContinue}
           onOpenSettings={handleOpenSettingsFromMenu}
@@ -216,6 +220,9 @@ export default function App() {
           engineRef.current?.allocateAttribute(attr)
         }
         onUpgradeSpell={(id) => engineRef.current?.upgradeSpell(id)}
+        onChooseEvolutionBranch={(spellId, branchId) =>
+          engineRef.current?.chooseEvolutionBranch(spellId, branchId)
+        }
         onAssignSpell={(id, target) => engineRef.current?.assignSpellToHotkey(id, target)}
         onUseOrEquipItem={(idx) => engineRef.current?.useOrEquipInventoryItem(idx)}
         onUpgradeSlot={(slot) => engineRef.current?.upgradeEquippedSlot(slot)}

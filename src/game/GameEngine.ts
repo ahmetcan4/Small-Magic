@@ -19,6 +19,7 @@ import {
   getRegionAt,
   groundHeightAt,
   isLavaAt,
+  stepWaterFreezeTimers,
   type WorldBuildResult,
 } from '../world/terrain';
 import { REGIONS } from '../regions/regionData';
@@ -215,6 +216,10 @@ export class GameEngine {
         this.destructiblesBroken++;
         this.advanceQuests('destroy', 'any', 1);
       },
+      (label, colorHex) => {
+        this.lastComboBanner = { name: label, color: colorHex, ttl: 2.0 };
+        this.pushNotification(label, 'combo');
+      },
     );
 
     // Player Astra & Camera
@@ -399,12 +404,14 @@ export class GameEngine {
     }
     this.spells.setCustomSpells(data.customSpells ?? []);
     this.spells.setEvolvedSpells(data.evolvedSpells ?? []);
+    this.spells.setChosenBranches(data.chosenEvolutionBranches ?? {});
     this.applySettings(data.settings);
     this.callbacks.onSaveStateSync({ ...this.saveData });
   }
 
   public applySettings(next: GameSettings): void {
     this.saveData.settings = next;
+    this.destruction?.setParticleLimit(next.particleLimit ?? 180);
     this.audio.applySettings(next.audio);
     this.rendererCtx.applySettings(
       next.graphics,
@@ -506,6 +513,23 @@ export class GameEngine {
     this.spells.setEvolvedSpells(this.saveData.evolvedSpells);
     this.audio.playSfx('discovery');
     this.pushNotification(`Spell Evolved: ${def.evolvedName ?? def.name}!`, 'level');
+    this.callbacks.onSaveStateSync({ ...this.saveData });
+  }
+
+  public chooseEvolutionBranch(spellId: string, branchId: 'a' | 'b'): void {
+    if ((this.saveData.researchPoints ?? 0) <= 0) return;
+    this.saveData.researchPoints = Math.max(0, (this.saveData.researchPoints ?? 0) - 1);
+    this.saveData.chosenEvolutionBranches = {
+      ...(this.saveData.chosenEvolutionBranches ?? {}),
+      [spellId]: branchId,
+    };
+    this.spells.setChosenBranches(this.saveData.chosenEvolutionBranches);
+    this.audio.playSfx('levelup');
+    const def = SPELLS[spellId];
+    this.pushNotification(
+      `Evolution Branch ${branchId.toUpperCase()} unlocked for ${def?.name ?? spellId}!`,
+      'level',
+    );
     this.callbacks.onSaveStateSync({ ...this.saveData });
   }
 
@@ -751,6 +775,17 @@ export class GameEngine {
     );
     if (ok) {
       this.player.triggerCastAnimation();
+      const prevXp = this.saveData.spellResearchXp[spellId] ?? 0;
+      const nextXp = prevXp + 25;
+      this.saveData.spellResearchXp = {
+        ...this.saveData.spellResearchXp,
+        [spellId]: nextXp,
+      };
+      if (Math.floor(nextXp / 100) > Math.floor(prevXp / 100)) {
+        this.saveData.researchPoints = (this.saveData.researchPoints ?? 0) + 1;
+        this.pushNotification('+1 Spell Research Point!', 'level');
+        this.callbacks.onSaveStateSync({ ...this.saveData });
+      }
     }
   }
 
@@ -974,6 +1009,31 @@ export class GameEngine {
       if (e.code === 'Digit4') this.selectSpellSlot(3);
       if (e.code === 'Digit5') this.selectSpellSlot(4);
 
+      // G = Grab / Drop physics prop, T = Throw held physics prop
+      if (e.code === 'KeyG' && !e.repeat) {
+        if (this.destruction.getHeldEntity()) {
+          this.destruction.releaseHeld();
+          this.audio.playSfx('ui');
+        } else {
+          const fwd = new THREE.Vector3(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
+          const grabbed = this.destruction.grabNearest(this.player.position, fwd);
+          if (grabbed) {
+            this.audio.playSfx('ui');
+            this.pushNotification(`Grabbed: ${grabbed.label}`, 'info');
+          }
+        }
+      }
+      if (e.code === 'KeyT' && !e.repeat) {
+        if (this.destruction.getHeldEntity()) {
+          this.camera.getWorldDirection(_fwd);
+          const throwDir = _fwd.clone();
+          throwDir.y = Math.max(0.18, throwDir.y + 0.25);
+          throwDir.normalize();
+          this.destruction.releaseHeld(throwDir.multiplyScalar(22));
+          this.audio.playSfx('sword');
+        }
+      }
+
       // Q = Spell 1 (active slot), E = Spell 2, R = Ultimate
       if (e.code === 'KeyQ' && !e.repeat) {
         this.castConfiguredSpell(this.saveData.equippedSpellIds[this.selectedSlotIndex]);
@@ -1165,8 +1225,10 @@ export class GameEngine {
     }
 
     // Physics + Destruction + Spells + Enemies + Bosses
+    stepWaterFreezeTimers(dt);
     this.physics.step(dt);
-    this.destruction.update(dt, this.player.position);
+    const playerFwd = new THREE.Vector3(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
+    this.destruction.update(dt, this.player.position, playerFwd);
 
     const allTargets = [...this.enemies.getHitTargets(), ...this.bosses.getHitTargets()];
     this.spells.update(dt, allTargets, this.player.position);
@@ -1340,6 +1402,8 @@ export class GameEngine {
       ascensionTimer: this.player.ascensionTimer,
       barrierTimer: this.player.infiniteBarrierTimer,
       domainActive: this.spells.hasActiveDomain(),
+      heldObjectName: this.destruction.getHeldEntity()?.label ?? null,
+      language: this.saveData.settings.language ?? 'en',
       notifications: [...this.notifications],
     });
   }

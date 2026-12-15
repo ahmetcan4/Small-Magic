@@ -8,14 +8,16 @@ import type {
 } from './types';
 
 export const GAME_VERSION = '1.0.0';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export const MAX_LEVEL = 100;
 
 export const ELEMENT_COLORS: Record<ElementType, { primary: string; glow: string; label: string }> = {
   fire: { primary: '#f97316', glow: '#fb923c', label: 'Fire' },
-  ice: { primary: '#38bdf8', glow: '#7dd3fc', label: 'Ice' },
+  water: { primary: '#0ea5e9', glow: '#38bdf8', label: 'Water' },
+  ice: { primary: '#38bdf8', glow: '#bae6fd', label: 'Ice' },
   lightning: { primary: '#facc15', glow: '#fde047', label: 'Lightning' },
   wind: { primary: '#34d399', glow: '#6ee7b7', label: 'Wind' },
+  earth: { primary: '#a16207', glow: '#d97706', label: 'Earth' },
   light: { primary: '#fef08a', glow: '#fde68a', label: 'Light' },
   darkness: { primary: '#9333ea', glow: '#c084fc', label: 'Darkness' },
   void: { primary: '#7c3aed', glow: '#a78bfa', label: 'Void' },
@@ -87,13 +89,18 @@ export const DEFAULT_SETTINGS: GameSettings = {
   },
   mouseSensitivity: 1.0,
   invertY: false,
+  language: 'en',
+  physicsQuality: 'high',
+  particleLimit: 180,
 };
 
 export const MAGIC_ELEMENTS: MagicElement[] = [
   'fire',
+  'water',
   'ice',
   'lightning',
   'wind',
+  'earth',
   'light',
   'darkness',
   'void',

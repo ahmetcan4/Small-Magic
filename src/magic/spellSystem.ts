@@ -11,14 +11,20 @@ import {
 import { customSpellToEngineDefinition } from './customSpellSchema';
 import type { PhysicsWorld } from '../physics/physicsWorld';
 import type { DestructionSystem } from '../destruction/destructionSystem';
-import { groundHeightAt, isConductiveWaterAt } from '../world/terrain';
+import { freezeWaterAt, groundHeightAt, isConductiveWaterAt, meltWaterAt } from '../world/terrain';
 import { createFresnelAuraMaterial, createMagicCircleMaterial } from '../shaders/animeShaders';
+import { evaluateConditionalGraph } from './spellNodeGraph';
+import { applyEvolutionBranchToSpell } from './spellEvolution';
+import type { SpellNodeGraph } from '../core/types';
 
 export interface SpellHitTarget {
   id: string;
   position: THREE.Vector3;
   radius: number;
   activeElement?: MagicElement | null;
+  isWet?: boolean;
+  isBurning?: boolean;
+  isFrozen?: boolean;
   applyHit: (
     damage: number,
     element: ElementType,
@@ -36,6 +42,7 @@ interface RegisteredCustomSpell {
   colorSecondary: string;
   particleCount: number;
   physicsObjectLimit: number;
+  nodeGraph?: SpellNodeGraph;
 }
 
 interface ActiveProjectile {
@@ -52,6 +59,8 @@ interface ActiveProjectile {
   damage: number;
   isCrit: boolean;
   hitTargetIds: Set<string>;
+  nodeGraph?: SpellNodeGraph;
+  chainBonus?: number;
 }
 
 interface ActiveField {
@@ -117,6 +126,7 @@ export class SpellSystem {
   private fieldSeq = 0;
   private customSpells: Record<string, RegisteredCustomSpell> = {};
   private evolvedSpellIds = new Set<string>();
+  private chosenBranches: Record<string, 'a' | 'b'> = {};
 
   constructor(
     scene: THREE.Scene,
@@ -150,6 +160,7 @@ export class SpellSystem {
         colorSecondary: s.colorSecondary,
         particleCount: s.particleCount,
         physicsObjectLimit: s.physicsObjectLimit,
+        nodeGraph: s.nodeGraph,
       };
     }
     this.customSpells = next;
@@ -157,6 +168,10 @@ export class SpellSystem {
 
   public setEvolvedSpells(ids: string[]): void {
     this.evolvedSpellIds = new Set(ids);
+  }
+
+  public setChosenBranches(branches: Record<string, 'a' | 'b'>): void {
+    this.chosenBranches = { ...branches };
   }
 
   public hasActiveDomain(): boolean {
@@ -177,6 +192,7 @@ export class SpellSystem {
     colorPrimary: string;
     colorSecondary: string;
     physicsObjectLimit: number;
+    nodeGraph?: SpellNodeGraph;
   } {
     const builtIn = SPELLS[spellId];
     if (builtIn) {
@@ -195,6 +211,7 @@ export class SpellSystem {
         colorPrimary: custom.colorPrimary,
         colorSecondary: custom.colorSecondary,
         physicsObjectLimit: custom.physicsObjectLimit,
+        nodeGraph: custom.nodeGraph,
       };
     }
     return { spell: null, colorPrimary: '#a855f7', colorSecondary: '#38bdf8', physicsObjectLimit: 12 };
@@ -255,8 +272,12 @@ export class SpellSystem {
     consumeMana: (amount: number) => void,
     targets: SpellHitTarget[],
   ): boolean {
-    const { spell, colorPrimary, colorSecondary, physicsObjectLimit } = this.resolveSpell(spellId);
-    if (!spell) return false;
+    const { spell: baseSpell, colorPrimary, colorSecondary, physicsObjectLimit, nodeGraph } =
+      this.resolveSpell(spellId);
+    if (!baseSpell) return false;
+    const branched = applyEvolutionBranchToSpell(baseSpell, this.chosenBranches);
+    const spell = branched.spell;
+
     const cost = getEffectiveManaCost(spell, spellLevel);
     if ((this.cooldowns[spellId] ?? 0) > 0) return false;
 
@@ -283,64 +304,77 @@ export class SpellSystem {
     else if (spell.castType === 'afterimage') this.callbacks.onPlaySfx('afterimage');
     else this.callbacks.onPlaySfx(spell.element);
 
-    // 1. Standard Projectile
+    // 1. Standard Projectile (supports Branch A projectile splitting!)
     if (spell.castType === 'projectile') {
-      const g = new THREE.Group();
-      const core = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.44, 1),
-        new THREE.MeshBasicMaterial({ color: colorPrimary }),
-      );
-      const aura = new THREE.Mesh(
-        new THREE.SphereGeometry(0.68, 10, 10),
-        createFresnelAuraMaterial(colorSecondary, 0.78),
-      );
-      g.add(core, aura);
-      const spawnPos = origin.clone().add(new THREE.Vector3(0, 1.3, 0)).addScaledVector(forward, 1.2);
-      g.position.copy(spawnPos);
-      this.group.add(g);
+      const count = Math.max(1, branched.splitCount);
+      for (let idx = 0; idx < count; idx++) {
+        const g = new THREE.Group();
+        const core = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.44, 1),
+          new THREE.MeshBasicMaterial({ color: colorPrimary }),
+        );
+        const aura = new THREE.Mesh(
+          new THREE.SphereGeometry(0.68, 10, 10),
+          createFresnelAuraMaterial(colorSecondary, 0.78),
+        );
+        g.add(core, aura);
+        const spreadOffset = count === 1 ? 0 : (idx - (count - 1) / 2) * 0.16;
+        const dir = aimDir.clone().normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), spreadOffset);
+        const spawnPos = origin.clone().add(new THREE.Vector3(0, 1.3, 0)).addScaledVector(forward, 1.2);
+        g.position.copy(spawnPos);
+        this.group.add(g);
 
-      this.projectiles.push({
-        spell,
-        level: spellLevel,
-        isEvolved,
-        colorPrimary,
-        colorSecondary,
-        mesh: g,
-        pos: spawnPos,
-        vel: aimDir.clone().normalize().multiplyScalar(spell.speed),
-        ttl: spell.duration,
-        maxTtl: spell.duration,
-        damage,
-        isCrit,
-        hitTargetIds: new Set<string>(),
-      });
+        this.projectiles.push({
+          spell,
+          level: spellLevel,
+          isEvolved,
+          colorPrimary,
+          colorSecondary,
+          mesh: g,
+          pos: spawnPos,
+          vel: dir.multiplyScalar(spell.speed || 30),
+          ttl: spell.duration,
+          maxTtl: spell.duration,
+          damage: count > 1 ? Math.round(damage * 0.75) : damage,
+          isCrit,
+          hitTargetIds: new Set<string>(),
+          nodeGraph,
+          chainBonus: branched.chainBonus,
+        });
+      }
       return true;
     }
 
     // 2. Dimensional Crescent Slash Wave (Void Sever & Custom Slash Waves)
     if (spell.castType === 'slash_wave') {
-      const scale = isEvolved ? 1.35 : 1.0;
-      const g = this.buildSlashWaveMesh(colorPrimary, colorSecondary, scale);
-      const spawnPos = origin.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(forward, 1.4);
-      g.position.copy(spawnPos);
-      g.rotation.y = Math.atan2(forward.x, forward.z);
-      this.group.add(g);
+      const count = Math.max(1, branched.splitCount);
+      for (let idx = 0; idx < count; idx++) {
+        const scale = isEvolved ? 1.35 : 1.0;
+        const g = this.buildSlashWaveMesh(colorPrimary, colorSecondary, scale);
+        const spread = count === 1 ? 0 : (idx - (count - 1) / 2) * 0.2;
+        const dir = forward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), spread);
+        const spawnPos = origin.clone().add(new THREE.Vector3(0, 1.2, 0)).addScaledVector(dir, 1.4);
+        g.position.copy(spawnPos);
+        g.rotation.y = Math.atan2(dir.x, dir.z);
+        this.group.add(g);
 
-      this.projectiles.push({
-        spell,
-        level: spellLevel,
-        isEvolved,
-        colorPrimary,
-        colorSecondary,
-        mesh: g,
-        pos: spawnPos,
-        vel: forward.clone().multiplyScalar(spell.speed || 32),
-        ttl: spell.duration,
-        maxTtl: spell.duration,
-        damage,
-        isCrit,
-        hitTargetIds: new Set<string>(),
-      });
+        this.projectiles.push({
+          spell,
+          level: spellLevel,
+          isEvolved,
+          colorPrimary,
+          colorSecondary,
+          mesh: g,
+          pos: spawnPos,
+          vel: dir.multiplyScalar(spell.speed || 32),
+          ttl: spell.duration,
+          maxTtl: spell.duration,
+          damage: count > 1 ? Math.round(damage * 0.78) : damage,
+          isCrit,
+          hitTargetIds: new Set<string>(),
+          nodeGraph,
+        });
+      }
       this.callbacks.onCameraShake(0.24);
       return true;
     }
@@ -598,8 +632,9 @@ export class SpellSystem {
       return true;
     }
 
-    // 10. Ice Wall
+    // 10. Ice / Earth Bastion Wall
     if (spell.castType === 'wall') {
+      const isEarth = spell.element === 'earth';
       const wallPos = origin.clone().addScaledVector(forward, 4.2);
       wallPos.y = groundHeightAt(wallPos.x, wallPos.z) + 1.4;
       const g = new THREE.Group();
@@ -607,25 +642,27 @@ export class SpellSystem {
       g.rotation.y = Math.atan2(forward.x, forward.z);
       const wallMesh = new THREE.Mesh(
         new THREE.BoxGeometry(5.2, 2.8, 0.9),
-        new THREE.MeshPhysicalMaterial({
-          color: '#7dd3fc',
-          emissive: '#0284c7',
-          emissiveIntensity: 0.45,
-          roughness: 0.12,
-          transparent: true,
-          opacity: 0.85,
-        }),
+        isEarth
+          ? new THREE.MeshStandardMaterial({ color: '#78716c', roughness: 0.85, metalness: 0.1 })
+          : new THREE.MeshPhysicalMaterial({
+              color: '#7dd3fc',
+              emissive: '#0284c7',
+              emissiveIntensity: 0.45,
+              roughness: 0.12,
+              transparent: true,
+              opacity: 0.85,
+            }),
       );
       g.add(wallMesh);
       this.group.add(g);
 
-      const bodyId = `ice_wall_${++this.fieldSeq}`;
+      const bodyId = `${isEarth ? 'earth_wall' : 'ice_wall'}_${++this.fieldSeq}`;
       this.physics.addDynamicBox(bodyId, wallPos.x, wallPos.y, wallPos.z, 2.6, 1.4, 0.45, 50, 'ice_wall', true);
 
       this.fields.push({
         id: bodyId,
         kind: 'ice_wall',
-        element: 'ice',
+        element: spell.element,
         mesh: g,
         pos: wallPos,
         dir: forward,
@@ -1043,6 +1080,13 @@ export class SpellSystem {
     this.physics.applyRadialForce(center.x, center.y + 0.5, center.z, radius + 2, physicsForce);
     this.destruction.damageInRadius(center, radius, damage, element);
 
+    if (element === 'ice' && isConductiveWaterAt(center.x, center.z)) {
+      freezeWaterAt(center.x, center.z, radius + 2, 14);
+      this.callbacks.onComboTriggered('Water Frozen to Ice', '#7dd3fc');
+    } else if (element === 'fire') {
+      meltWaterAt(center.x, center.z, radius + 1);
+    }
+
     let finalDamage = damage;
     if (element === 'lightning' && isConductiveWaterAt(center.x, center.z)) {
       finalDamage = Math.round(finalDamage * 1.45);
@@ -1195,12 +1239,15 @@ export class SpellSystem {
       }
 
       const groundY = groundHeightAt(p.pos.x, p.pos.z);
-      let hit = p.pos.y <= groundY + 0.35 || p.ttl <= 0;
+      const hitGroundOrWall = p.pos.y <= groundY + 0.35;
+      let hit = hitGroundOrWall || p.ttl <= 0;
+      let directTarget: SpellHitTarget | null = null;
 
       if (!hit && !isSweeper) {
         for (const t of targets) {
           if (t.position.distanceTo(p.pos) <= t.radius + 0.9) {
             hit = true;
+            directTarget = t;
             break;
           }
         }
@@ -1208,6 +1255,7 @@ export class SpellSystem {
         for (const t of targets) {
           if (t.position.distanceTo(p.pos) <= t.radius + 1.8) {
             hit = true;
+            directTarget = t;
             break;
           }
         }
@@ -1230,7 +1278,6 @@ export class SpellSystem {
           if (p.isEvolved) {
             this.callbacks.onHealPlayer(45, 0, 0);
           }
-          // Spawn spreading firestorm tornado at impact!
           const fireG = new THREE.Group();
           const impactY = groundHeightAt(p.pos.x, p.pos.z);
           const firePos = new THREE.Vector3(p.pos.x, impactY, p.pos.z);
@@ -1261,20 +1308,59 @@ export class SpellSystem {
             physicsObjectLimit: 12,
           });
         } else if (!isSweeper) {
+          let finalDmg = p.damage;
+          let finalRadius = p.spell.radius;
+          let finalForce = p.spell.physicsForce;
+          let extraChains = p.chainBonus ?? 0;
+
+          if (p.nodeGraph) {
+            const evalRes = evaluateConditionalGraph(p.nodeGraph, {
+              targetIsWet: Boolean(directTarget?.isWet) || isConductiveWaterAt(p.pos.x, p.pos.z),
+              targetIsBurning: Boolean(directTarget?.isBurning),
+              targetIsFrozen: Boolean(directTarget?.isFrozen),
+              hitWallOrGround: hitGroundOrWall,
+              targetWithinRadius: Boolean(directTarget),
+            });
+            finalDmg = Math.round(finalDmg * evalRes.bonusMultiplier);
+            extraChains += evalRes.chainTargets;
+            finalForce += evalRes.extraForce;
+            if (evalRes.triggerExplosion) {
+              finalRadius = Math.max(finalRadius, evalRes.explosionRadius);
+              finalDmg = Math.max(finalDmg, evalRes.explosionDamage);
+            }
+            if (evalRes.spawnFragments) {
+              this.destruction.spawnDebrisBurst(p.pos, p.colorPrimary, 10);
+            }
+          }
+
           this.detonateArea(
             p.pos,
-            p.spell.radius,
-            p.damage,
+            finalRadius,
+            finalDmg,
             p.spell.element,
             p.isCrit,
-            p.spell.physicsForce,
+            finalForce,
             targets,
             p.spell.statusEffect,
             p.spell.statusDuration,
             p.colorPrimary,
           );
+
+          if (extraChains > 0) {
+            let chained = 0;
+            for (const t of targets) {
+              if (t.id === directTarget?.id) continue;
+              const d = t.position.distanceTo(p.pos);
+              if (d <= finalRadius + 9 && chained < extraChains) {
+                chained++;
+                this.spawnBurst(t.position.clone().add(new THREE.Vector3(0, 1, 0)), '#fde047', 2.4, 0.35);
+                t.applyHit(Math.round(finalDmg * 0.72), 'lightning', true, new THREE.Vector3(0, 3, 0), 'shocked', 3.5);
+              }
+            }
+          }
+
           if (p.spell.id === 'shadow_orb') {
-            this.callbacks.onHealPlayer(Math.round(p.damage * 0.28), 0, 0);
+            this.callbacks.onHealPlayer(Math.round(finalDmg * 0.28), 0, 0);
           }
         }
 

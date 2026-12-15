@@ -1,0 +1,70 @@
+[gd_scene load_steps=6 format=3 uid="uid://er_main_arena"]
+
+[ext_resource type="Script" path="res://scripts/astra_controller.gd" id="1_astra"]
+[ext_resource type="Script" path="res://scripts/material_physics_body.gd" id="2_mat"]
+[ext_resource type="Script" path="res://scripts/enemy_ai.gd" id="3_enemy"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(120, 1, 120)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_crate"]
+size = Vector3(1.2, 1.2, 1.2)
+
+[node name="MainArena" type="Node3D"]
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 24, 0)
+shadow_enabled = true
+
+[node name="GroundBody" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+
+[node name="GroundShape" type="CollisionShape3D" parent="GroundBody"]
+shape = SubResource("BoxShape3D_ground")
+
+[node name="AstraPlayer" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 6)
+script = ExtResource("1_astra")
+
+[node name="WoodCrate" type="RigidBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12, 1.2, 12)
+script = ExtResource("2_mat")
+material_type = &"wood"
+max_hp = 85.0
+
+[node name="Shape" type="CollisionShape3D" parent="WoodCrate"]
+shape = SubResource("BoxShape3D_crate")
+
+[node name="MetalCube" type="RigidBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 1.2, 14)
+script = ExtResource("2_mat")
+material_type = &"metal"
+max_hp = 240.0
+
+[node name="Shape" type="CollisionShape3D" parent="MetalCube"]
+shape = SubResource("BoxShape3D_crate")
+
+[node name="WaterBasin" type="RigidBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18, 0.5, 16)
+freeze = true
+script = ExtResource("2_mat")
+material_type = &"water"
+max_hp = 999.0
+
+[node name="Shape" type="CollisionShape3D" parent="WaterBasin"]
+shape = SubResource("BoxShape3D_crate")
+
+[node name="GlassPrism" type="RigidBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -20, 1.2, 13)
+script = ExtResource("2_mat")
+material_type = &"glass"
+max_hp = 35.0
+
+[node name="Shape" type="CollisionShape3D" parent="GlassPrism"]
+shape = SubResource("BoxShape3D_crate")
+
+[node name="AetheriaGuardian" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 1.5, -18)
+script = ExtResource("3_enemy")
+weakness = &"lightning"
+resistance = &"earth"

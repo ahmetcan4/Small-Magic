@@ -34,6 +34,10 @@ import {
   type SpellValidationResult,
 } from '../magic/customSpellSchema';
 import { COMMUNITY_SHOWCASE_SPELLS, downloadErSpellFile } from '../magic/customSpellStore';
+import { createDefaultFireballGraph } from '../magic/spellNodeGraph';
+import { SpellNodeEditor } from './SpellNodeEditor';
+import { SpellPreview3D } from './SpellPreview3D';
+import { t } from '../i18n/translations';
 
 interface SpellWorkshopModalProps {
   saveData: SaveSlotData;
@@ -104,7 +108,8 @@ export const SpellWorkshopModal: React.FC<SpellWorkshopModalProps> = ({
   onAssignSpell,
   onTestCast,
 }) => {
-  const [tab, setTab] = useState<'library' | 'workshop'>('library');
+  const lang = saveData.settings.language;
+  const [tab, setTab] = useState<'library' | 'workshop' | 'nodes'>('library');
   const [search, setSearch] = useState('');
   const [filterElement, setFilterElement] = useState<MagicElement | 'all'>('all');
   const [filterCollection, setFilterCollection] = useState<string>('all');
@@ -246,7 +251,7 @@ export const SpellWorkshopModal: React.FC<SpellWorkshopModalProps> = ({
                   tab === 'library' ? 'bg-violet-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
-                Community Library ({saveData.customSpells.length})
+                {t(lang, 'communityLibraryTab')} ({saveData.customSpells.length})
               </button>
               <button
                 onClick={() => setTab('workshop')}
@@ -255,7 +260,20 @@ export const SpellWorkshopModal: React.FC<SpellWorkshopModalProps> = ({
                 }`}
               >
                 <Wand2 className="w-3.5 h-3.5" />
-                <span>Custom Spell Workshop</span>
+                <span>{t(lang, 'customWorkshopTab')}</span>
+              </button>
+              <button
+                onClick={() => {
+                  if (!draft.nodeGraph) {
+                    setDraft({ ...draft, nodeGraph: createDefaultFireballGraph() });
+                  }
+                  setTab('nodes');
+                }}
+                className={`px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap shrink-0 ${
+                  tab === 'nodes' ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {t(lang, 'nodeEditorTab')}
               </button>
             </div>
             <button
@@ -269,7 +287,22 @@ export const SpellWorkshopModal: React.FC<SpellWorkshopModalProps> = ({
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-6">
-          {tab === 'library' ? (
+          {tab === 'nodes' ? (
+            <SpellNodeEditor
+              draft={draft}
+              onChangeDraft={(next) => setDraft(next)}
+              onSaveAndClose={(compiled, castNow) => {
+                const res = parseAndValidateErSpell(exportErSpellJson(compiled));
+                if (!res.ok || !res.spell) {
+                  setWorkshopNotice(res.errors[0] ?? 'Invalid node spell.');
+                  return;
+                }
+                onSaveSpell(res.spell);
+                if (castNow) onTestCast(res.spell.id);
+                else setTab('library');
+              }}
+            />
+          ) : tab === 'library' ? (
             <>
               {/* Import & Filter Toolbar */}
               <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/80 border border-white/10 rounded-xl p-3.5">
@@ -866,6 +899,13 @@ export const SpellWorkshopModal: React.FC<SpellWorkshopModalProps> = ({
 
               <div className="lg:col-span-6 space-y-4 bg-slate-900/75 border border-white/10 rounded-xl p-4 flex flex-col justify-between">
                 <div className="space-y-3">
+                  <SpellPreview3D
+                    archetype={draft.archetype}
+                    colorPrimary={draft.colorPrimary}
+                    colorSecondary={draft.colorSecondary}
+                    particleCount={draft.particleCount}
+                    radius={draft.radius}
+                  />
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-semibold text-white">Balance & Performance Limits</span>
                     <span

@@ -32,6 +32,8 @@ export interface ActiveEnemy {
   burnTimer: number;
   freezeTimer: number;
   shockTimer: number;
+  wetTimer: number;
+  stunTimer: number;
   timeSlowTimer: number;
   lastHitElement: ElementType | null;
 }
@@ -189,6 +191,8 @@ export class EnemyManager {
       burnTimer: 0,
       freezeTimer: 0,
       shockTimer: 0,
+      wetTimer: 0,
+      stunTimer: 0,
       timeSlowTimer: 0,
       lastHitElement: null,
     });
@@ -201,7 +205,19 @@ export class EnemyManager {
         id: e.id,
         position: e.position,
         radius: e.radius,
-        activeElement: e.burnTimer > 0 ? 'fire' : e.freezeTimer > 0 ? 'ice' : e.shockTimer > 0 ? 'lightning' : null,
+        isWet: e.wetTimer > 0,
+        isBurning: e.burnTimer > 0,
+        isFrozen: e.freezeTimer > 0,
+        activeElement:
+          e.wetTimer > 0
+            ? 'water'
+            : e.burnTimer > 0
+              ? 'fire'
+              : e.freezeTimer > 0
+                ? 'ice'
+                : e.shockTimer > 0
+                  ? 'lightning'
+                  : null,
         applyHit: (dmg, el, isCrit, kb, status, statusDur, isCombo) => {
           this.damageEnemy(e, dmg, el, isCrit, kb, status, statusDur, isCombo);
         },
@@ -219,11 +235,28 @@ export class EnemyManager {
     isCombo = false,
   ): void {
     if (enemy.aiState === 'dead') return;
-    const mult = computeElementalMultiplier(
+    let mult = computeElementalMultiplier(
       element,
       enemy.archetype.weakness,
       enemy.archetype.resistance,
     );
+
+    // Real elemental surface/status interactions on enemies:
+    if (element === 'water') {
+      enemy.wetTimer = Math.max(enemy.wetTimer, Math.max(6, statusDuration));
+      enemy.burnTimer = 0; // Water extinguishes fire
+    } else if (element === 'fire' && enemy.wetTimer > 0) {
+      enemy.wetTimer = 0; // Fire evaporates wet status
+      mult *= 0.85;
+    } else if (element === 'ice' && enemy.wetTimer > 0) {
+      enemy.wetTimer = 0;
+      enemy.freezeTimer = Math.max(enemy.freezeTimer, 5.0);
+      mult *= 1.35; // Wet target freezes harder
+    } else if (element === 'lightning' && enemy.wetTimer > 0) {
+      mult *= 1.45; // Wet target conducts electricity
+      enemy.shockTimer = Math.max(enemy.shockTimer, 4.0);
+    }
+
     const finalDmg = Math.max(1, Math.round(rawDamage * mult));
     enemy.hp = Math.max(0, enemy.hp - finalDmg);
     enemy.lastHitElement = element;
@@ -231,9 +264,14 @@ export class EnemyManager {
     enemy.velocity.add(knockback);
     if (knockback.y > 0) enemy.velocity.y = Math.max(enemy.velocity.y, knockback.y);
 
-    if (status === 'burning') enemy.burnTimer = Math.max(enemy.burnTimer, statusDuration);
+    if (status === 'burning' && enemy.wetTimer <= 0) enemy.burnTimer = Math.max(enemy.burnTimer, statusDuration);
     if (status === 'frozen') enemy.freezeTimer = Math.max(enemy.freezeTimer, statusDuration);
     if (status === 'shocked') enemy.shockTimer = Math.max(enemy.shockTimer, statusDuration);
+    if (status === 'wet') {
+      enemy.wetTimer = Math.max(enemy.wetTimer, statusDuration);
+      enemy.burnTimer = 0;
+    }
+    if (status === 'stunned') enemy.stunTimer = Math.max(enemy.stunTimer, statusDuration);
     if (status === 'time_slowed') enemy.timeSlowTimer = Math.max(enemy.timeSlowTimer, statusDuration);
 
     this.callbacks.onEnemyDamaged(enemy, finalDmg, element, isCrit, isCombo);
@@ -258,6 +296,8 @@ export class EnemyManager {
           e.burnTimer = 0;
           e.freezeTimer = 0;
           e.shockTimer = 0;
+          e.wetTimer = 0;
+          e.stunTimer = 0;
           e.timeSlowTimer = 0;
           e.mesh.visible = true;
         }
@@ -283,10 +323,14 @@ export class EnemyManager {
       }
       if (e.freezeTimer > 0) e.freezeTimer = Math.max(0, e.freezeTimer - dt);
       if (e.shockTimer > 0) e.shockTimer = Math.max(0, e.shockTimer - dt);
+      if (e.wetTimer > 0) e.wetTimer = Math.max(0, e.wetTimer - dt);
+      if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
       if (e.timeSlowTimer > 0) e.timeSlowTimer = Math.max(0, e.timeSlowTimer - dt);
 
       const speedFactor =
-        (e.freezeTimer > 0 ? 0.35 : 1) * (e.timeSlowTimer > 0 ? 0.35 : 1);
+        e.stunTimer > 0
+          ? 0.0
+          : (e.freezeTimer > 0 ? 0.35 : 1) * (e.timeSlowTimer > 0 ? 0.35 : 1);
       const effDt = dt * speedFactor;
 
       if (e.attackCooldown > 0) e.attackCooldown -= effDt;

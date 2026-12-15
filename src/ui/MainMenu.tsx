@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
-import { BookOpen, Play, RotateCcw, Settings, Sparkles, Swords } from 'lucide-react';
-import type { SaveSlotData } from '../core/types';
+import { BookOpen, Globe, Play, RotateCcw, Settings, Sparkles, Swords } from 'lucide-react';
+import type { LanguageCode, SaveSlotData } from '../core/types';
 import { GAME_VERSION } from '../core/constants';
 import { REGIONS } from '../regions/regionData';
+import { t } from '../i18n/translations';
 
 interface MainMenuProps {
   saveSlots: Record<string, SaveSlotData | null>;
   backendLabel: string;
+  language: LanguageCode;
+  onChangeLanguage: (lang: LanguageCode) => void;
   onNewGame: (slotId: string) => void;
   onContinue: (save: SaveSlotData) => void;
   onOpenSettings: () => void;
@@ -15,6 +18,8 @@ interface MainMenuProps {
 export const MainMenu: React.FC<MainMenuProps> = ({
   saveSlots,
   backendLabel,
+  language,
+  onChangeLanguage,
   onNewGame,
   onContinue,
   onOpenSettings,
@@ -32,19 +37,28 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         <div className="text-xs tracking-wider text-slate-300 font-mono-num">
           ETHEREAL REQUIEM · v{GAME_VERSION} · {backendLabel}
         </div>
-        <button
-          onClick={() => setShowControls((v) => !v)}
-          className="px-4 py-2 text-xs font-medium text-slate-200 bg-slate-900/85 border border-white/15 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          Controls Guide
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => onChangeLanguage(language === 'en' ? 'tr' : 'en')}
+            className="px-3 py-2 text-xs font-medium text-slate-200 bg-slate-900/85 border border-white/15 rounded-lg hover:bg-slate-800 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Globe className="w-3.5 h-3.5 text-sky-300" />
+            <span>{language === 'en' ? 'EN / TR' : 'TR / EN'}</span>
+          </button>
+          <button
+            onClick={() => setShowControls((v) => !v)}
+            className="px-4 py-2 text-xs font-medium text-slate-200 bg-slate-900/85 border border-white/15 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {t(language, 'controlsGuide')}
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center my-auto max-w-6xl">
         <div className="lg:col-span-6 space-y-6">
           <div className="space-y-2">
             <p className="text-sm font-medium text-violet-300 tracking-wide">
-              Anime Fantasy Magic Sandbox RPG
+              {t(language, 'subtitle')}
             </p>
             <h1
               className="font-display text-4xl sm:text-6xl font-bold tracking-tight text-white leading-tight"
@@ -53,9 +67,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               Ethereal Requiem
             </h1>
             <p className="text-slate-300 text-base leading-relaxed max-w-xl">
-              Step into the boots of Astra across five interconnected realms. Fuse elemental
-              spells, shatter destructible ruins with real-time physics, and challenge ancient
-              sovereigns.
+              {t(language, 'heroDesc')}
             </p>
           </div>
 
@@ -66,7 +78,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 className="flex items-center justify-center gap-2.5 px-6 py-3 text-sm font-semibold text-white bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Play className="w-4 h-4" />
-                <span>Continue (Lv.{mostRecentSave.level} · {REGIONS[mostRecentSave.region].name})</span>
+                <span>{t(language, 'continueGame')} (Lv.{mostRecentSave.level} · {REGIONS[mostRecentSave.region].name})</span>
               </button>
             )}
 
@@ -75,7 +87,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               className="flex items-center justify-center gap-2.5 px-6 py-3 text-sm font-semibold text-white bg-slate-800/90 hover:bg-slate-700 border border-white/15 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Sparkles className="w-4 h-4 text-amber-300" />
-              <span>New Game</span>
+              <span>{t(language, 'newGame')}</span>
             </button>
 
             <button
@@ -83,7 +95,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               className="flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-slate-200 bg-slate-900/85 hover:bg-slate-800 border border-white/15 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Save Slots</span>
+              <span>{t(language, 'saveSlots')}</span>
             </button>
 
             <button
@@ -91,7 +103,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               className="flex items-center justify-center gap-2 px-5 py-3 text-sm font-medium text-slate-200 bg-slate-900/85 hover:bg-slate-800 border border-white/15 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Settings className="w-4 h-4" />
-              <span>Settings</span>
+              <span>{t(language, 'settings')}</span>
             </button>
           </div>
 
@@ -163,8 +175,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <div><span className="font-mono-num text-violet-300">Shift</span> — Dodge / Sprint</div>
               <div><span className="font-mono-num text-violet-300">Space</span> — Jump / Double Jump</div>
               <div><span className="font-mono-num text-violet-300">F</span> — Interact / Shrine / NPC</div>
+              <div><span className="font-mono-num text-violet-300">G / T</span> — Grab / Throw Object</div>
               <div><span className="font-mono-num text-violet-300">C / Middle Click</span> — Lock-On</div>
-              <div><span className="font-mono-num text-violet-300">Tab</span> — Gear & Crafting</div>
+              <div><span className="font-mono-num text-violet-300">Tab / U</span> — Gear / Node Workshop</div>
               <div><span className="font-mono-num text-violet-300">M / K / J</span> — Map / Skills / Quests</div>
             </div>
             <div className="pt-2 border-t border-white/10 text-xs text-slate-300 space-y-1">

@@ -61,6 +61,7 @@ export class PhysicsWorld {
     mass = 12,
     kind: PhysicsBodyRecord['kind'] = 'prop',
     fixed = false,
+    materialOpts?: { density?: number; friction?: number; restitution?: number },
   ): RAPIER.RigidBody {
     const desc = fixed
       ? this.rapier.RigidBodyDesc.fixed().setTranslation(x, y, z)
@@ -69,13 +70,66 @@ export class PhysicsWorld {
           .setLinearDamping(0.35)
           .setAngularDamping(0.45);
     const body = this.world.createRigidBody(desc);
+    const volumeDensity = Math.max(0.4, mass / Math.max(0.1, 8 * hx * hy * hz));
     const collider = this.rapier.ColliderDesc.cuboid(hx, hy, hz)
-      .setDensity(Math.max(0.5, mass / Math.max(0.1, 8 * hx * hy * hz)))
-      .setRestitution(0.25)
-      .setFriction(0.75);
+      .setDensity(materialOpts?.density ?? volumeDensity)
+      .setRestitution(materialOpts?.restitution ?? 0.25)
+      .setFriction(materialOpts?.friction ?? 0.75);
     this.world.createCollider(collider, body);
     this.bodies.set(id, { id, body, kind, mass });
     return body;
+  }
+
+  public findNearestDynamicBody(
+    pos: { x: number; y: number; z: number },
+    maxDist = 4.2,
+  ): PhysicsBodyRecord | null {
+    let best: PhysicsBodyRecord | null = null;
+    let bestD2 = maxDist * maxDist;
+    for (const rec of this.bodies.values()) {
+      if (rec.body.isFixed() || rec.kind === 'debris') continue;
+      const t = rec.body.translation();
+      if (t.y < -40) continue;
+      const dx = t.x - pos.x;
+      const dy = t.y - pos.y;
+      const dz = t.z - pos.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = rec;
+      }
+    }
+    return best;
+  }
+
+  public applyImpulseToBody(id: string, ix: number, iy: number, iz: number): void {
+    const rec = this.bodies.get(id);
+    if (!rec || rec.body.isFixed()) return;
+    rec.body.wakeUp();
+    rec.body.applyImpulse({ x: ix, y: iy, z: iz }, true);
+  }
+
+  public setBodyHoldPosition(
+    id: string,
+    pos: { x: number; y: number; z: number } | null,
+  ): void {
+    const rec = this.bodies.get(id);
+    if (!rec || rec.body.isFixed()) return;
+    if (pos) {
+      rec.body.wakeUp();
+      rec.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      rec.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      rec.body.setTranslation(pos, true);
+    }
+  }
+
+  public setBodyFriction(id: string, friction: number): void {
+    const rec = this.bodies.get(id);
+    if (!rec) return;
+    const count = rec.body.numColliders();
+    for (let i = 0; i < count; i++) {
+      rec.body.collider(i).setFriction(friction);
+    }
   }
 
   public removeBody(id: string): void {

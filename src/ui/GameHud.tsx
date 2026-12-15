@@ -4,6 +4,7 @@ import type { ActiveScreen, CustomSpellData, FloatingDamageNumber, HudSnapshot }
 import { ELEMENT_COLORS } from '../core/constants';
 import { SPELLS } from '../magic/spellDatabase';
 import { QUESTS } from '../quests/questSystem';
+import { t } from '../i18n/translations';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -242,7 +243,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             title="Character & Gear (Tab)"
           >
             <User className="w-3.5 h-3.5 text-violet-300" />
-            <span>Gear [Tab]</span>
+            <span>{t(hud.language, 'gearTab')}</span>
             {hud.attributePoints > 0 && (
               <span className="text-[10px] font-mono-num text-amber-300">+{hud.attributePoints}</span>
             )}
@@ -253,7 +254,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             title="Elemental Skills (K)"
           >
             <Sparkles className="w-3.5 h-3.5 text-sky-300" />
-            <span>Skills [K]</span>
+            <span>{t(hud.language, 'skillsTab')}</span>
             {hud.skillPoints > 0 && (
               <span className="text-[10px] font-mono-num text-amber-300">+{hud.skillPoints}</span>
             )}
@@ -261,10 +262,10 @@ export const GameHud: React.FC<GameHudProps> = ({
           <button
             onClick={() => onOpenScreen('workshop')}
             className="px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 rounded-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            title="Custom Spell Workshop & Community Library (U)"
+            title="Custom Spell Workshop & Node Editor (U)"
           >
             <Wand2 className="w-3.5 h-3.5 text-fuchsia-300" />
-            <span>Workshop [U]</span>
+            <span>{t(hud.language, 'workshopTab')}</span>
           </button>
           <button
             onClick={() => onOpenScreen('map')}
@@ -272,14 +273,14 @@ export const GameHud: React.FC<GameHudProps> = ({
             title="World Map (M)"
           >
             <Compass className="w-3.5 h-3.5 text-emerald-300" />
-            <span>Map [M]</span>
+            <span>{t(hud.language, 'mapTab')}</span>
           </button>
           <button
             onClick={() => onOpenScreen('quests')}
             className="px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
             title="Quest Journal (J)"
           >
-            Quests [J]
+            {t(hud.language, 'questsTab')}
           </button>
           <button
             onClick={() => onOpenScreen('paused')}
@@ -293,7 +294,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         {/* Active Quests Summary */}
         {hud.activeQuests.length > 0 && (
           <div className="w-64 bg-[#0a0e1b]/85 border border-white/12 rounded-xl p-3 space-y-1.5">
-            <div className="text-[11px] font-semibold text-amber-300">Active Objectives</div>
+            <div className="text-[11px] font-semibold text-amber-300">{t(hud.language, 'activeObjectives')}</div>
             {hud.activeQuests.map((aq) => {
               const def = QUESTS[aq.id];
               return (
@@ -326,8 +327,13 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Center Reticle */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-white/55" />
 
-      {/* Bottom-Center: Interaction Prompt + Spell Hotbar */}
+      {/* Bottom-Center: Held Object + Interaction Prompt + Spell Hotbar */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-auto">
+        {hud.heldObjectName && (
+          <div className="px-4 py-1.5 rounded-lg bg-[#0d1a2c]/95 border border-sky-400/50 text-xs font-semibold text-sky-200">
+            {t(hud.language, 'holdingLabel')}: {hud.heldObjectName} · {t(hud.language, 'throwPrompt')}
+          </div>
+        )}
         {hud.interactionPrompt && (
           <div className="px-4 py-1.5 rounded-lg bg-[#0d1221]/95 border border-amber-300/45 text-xs font-semibold text-amber-200">
             {hud.interactionPrompt}
@@ -414,7 +420,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {showKeyHelp && (
           <div className="px-4 py-1.5 rounded-lg bg-[#0a0e1b]/95 border border-white/12 text-[11px] text-slate-300 font-mono-num">
-            WASD Move · LMB/RMB Sword · 1-5 Select · Q/E/R Cast · U Workshop · K Skills · Shift Dodge · Space Jump · C Lock-On
+            WASD Move · LMB/RMB Sword · 1-5 Select · Q/E/R Cast · G Grab/Drop · T Throw · U Workshop · K Skills · C Lock-On
           </div>
         )}
       </div>

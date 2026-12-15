@@ -72,9 +72,42 @@ export function getRegionAt(x: number, z: number): RegionId {
   return closest;
 }
 
+const frozenWaterPatches: Array<{ x: number; z: number; radius: number; ttl: number }> = [];
+
+export function freezeWaterAt(x: number, z: number, radius = 8, duration = 12): void {
+  if (!isConductiveWaterAt(x, z)) return;
+  frozenWaterPatches.push({ x, z, radius, ttl: duration });
+}
+
+export function meltWaterAt(x: number, z: number, radius = 6): void {
+  for (let i = frozenWaterPatches.length - 1; i >= 0; i--) {
+    const p = frozenWaterPatches[i];
+    if (Math.hypot(p.x - x, p.z - z) <= p.radius + radius) {
+      frozenWaterPatches.splice(i, 1);
+    }
+  }
+}
+
+export function isWaterFrozenAt(x: number, z: number): boolean {
+  return frozenWaterPatches.some((p) => Math.hypot(p.x - x, p.z - z) <= p.radius);
+}
+
+export function stepWaterFreezeTimers(dt: number): void {
+  for (let i = frozenWaterPatches.length - 1; i >= 0; i--) {
+    frozenWaterPatches[i].ttl -= dt;
+    if (frozenWaterPatches[i].ttl <= 0) {
+      frozenWaterPatches.splice(i, 1);
+    }
+  }
+}
+
 export function isConductiveWaterAt(x: number, z: number): boolean {
-  // Frostveil frozen lake + Aetheria fountain pool
-  return Math.hypot(x + 14, z + 98) < 16 || Math.hypot(x - 12, z - 8) < 7;
+  // Frostveil frozen lake + Aetheria fountain pool + Aetheria Sandbox water basin
+  return (
+    Math.hypot(x + 14, z + 98) < 16 ||
+    Math.hypot(x - 12, z - 8) < 7 ||
+    Math.hypot(x + 18, z - 16) < 4.5
+  );
 }
 
 export function isLavaAt(x: number, z: number): boolean {

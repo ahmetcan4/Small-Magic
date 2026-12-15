@@ -13,8 +13,10 @@ import { computeDerivedStats, getXpToNextLevel } from '../progression/progressio
 import { CRAFTING_RECIPES, ITEMS } from '../inventory/itemDatabase';
 import { canCraftRecipe, countItem, getUpgradedEntryStats } from '../inventory/inventorySystem';
 import { SPELL_COMBOS, SPELL_LIST, SPELLS } from '../magic/spellDatabase';
+import { SPELL_EVOLUTION_TREES } from '../magic/spellEvolution';
 import { NPCS, QUEST_LIST } from '../quests/questSystem';
 import { REGION_LIST, REGIONS } from '../regions/regionData';
+import { t } from '../i18n/translations';
 
 interface RpgModalsProps {
   screen: ActiveScreen;
@@ -24,6 +26,7 @@ interface RpgModalsProps {
   onClose: () => void;
   onAllocateAttribute: (attr: keyof PlayerAttributes) => void;
   onUpgradeSpell: (spellId: string) => void;
+  onChooseEvolutionBranch: (spellId: string, branchId: 'a' | 'b') => void;
   onAssignSpell: (spellId: string, target: 'q' | 'e' | 'r' | number) => void;
   onUseOrEquipItem: (index: number) => void;
   onUpgradeSlot: (slot: 'weapon' | 'armor' | 'accessory') => void;
@@ -45,6 +48,7 @@ export const RpgModals: React.FC<RpgModalsProps> = ({
   onClose,
   onAllocateAttribute,
   onUpgradeSpell,
+  onChooseEvolutionBranch,
   onAssignSpell,
   onUseOrEquipItem,
   onUpgradeSlot,
@@ -57,6 +61,7 @@ export const RpgModals: React.FC<RpgModalsProps> = ({
   onReturnToMenu,
   onRespawn,
 }) => {
+  const lang = saveData.settings.language;
   const [charTab, setCharTab] = useState<'gear' | 'craft'>('gear');
   const [dialogueNodeId, setDialogueNodeId] = useState('root');
 
@@ -289,9 +294,60 @@ export const RpgModals: React.FC<RpgModalsProps> = ({
 
   if (screen === 'skills') {
     return modalShell(
-      'Elemental Grimoire & Skill Tree',
-      `Available Skill Points: ${saveData.skillPoints} · Evolved Signature Spells: ${saveData.evolvedSpells.length}/10 · Bind to 1–5, E, or R`,
+      'Elemental Grimoire & Branching Evolution Tree',
+      `Skill Points: ${saveData.skillPoints} · ${t(lang, 'researchPointsLabel')}: ${saveData.researchPoints} · Evolved: ${saveData.evolvedSpells.length}/10`,
       <div className="space-y-6">
+        {/* Branching Evolution Trees */}
+        <div className="bg-slate-900/80 border border-violet-400/25 rounded-xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="text-xs font-semibold text-violet-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{t(lang, 'branchResearchTitle')}</span>
+            </div>
+            <span className="text-xs font-mono-num text-amber-300">
+              {t(lang, 'researchPointsLabel')}: {saveData.researchPoints}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {Object.values(SPELL_EVOLUTION_TREES).map((tree) => {
+              const spell = SPELLS[tree.spellId];
+              if (!spell) return null;
+              const chosen = saveData.chosenEvolutionBranches[tree.spellId];
+              const xp = saveData.spellResearchXp[tree.spellId] ?? 0;
+              return (
+                <div key={tree.spellId} className="p-3 rounded-lg bg-slate-950/75 border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-white">{spell.name}</span>
+                    <span className="font-mono-num text-slate-400">Research XP: {xp}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[tree.branchA, tree.branchB].map((br) => {
+                      const active = chosen === br.branchId;
+                      return (
+                        <button
+                          key={br.branchId}
+                          disabled={Boolean(chosen) || saveData.researchPoints <= 0}
+                          onClick={() => onChooseEvolutionBranch(tree.spellId, br.branchId)}
+                          className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-violet-700/60 border-violet-400 text-white'
+                              : 'bg-slate-900/80 border-white/10 hover:border-sky-400 disabled:opacity-50 text-slate-300'
+                          }`}
+                        >
+                          <div className="text-[11px] font-semibold text-sky-300">
+                            Branch {br.branchId.toUpperCase()}: {br.name}
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">{br.description}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4">
           <div className="text-xs font-semibold text-amber-300 mb-2 flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5" />
@@ -709,6 +765,76 @@ export const RpgModals: React.FC<RpgModalsProps> = ({
               }
             />
           </label>
+
+          <div className="pt-2 border-t border-white/10 space-y-3">
+            <div className="flex items-center justify-between text-xs text-slate-300">
+              <span>{t(lang, 'languageLabel')}</span>
+              <div className="flex gap-1.5">
+                {(['en', 'tr'] as const).map((code) => (
+                  <button
+                    key={code}
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...saveData.settings,
+                        language: code,
+                      })
+                    }
+                    className={`px-3 py-1 rounded text-xs font-semibold uppercase cursor-pointer ${
+                      saveData.settings.language === code
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-slate-950 text-slate-300'
+                    }`}
+                  >
+                    {code === 'en' ? 'English' : 'Türkçe'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-slate-300">
+              <span>{t(lang, 'physicsQualityLabel')}</span>
+              <div className="flex gap-1">
+                {(['low', 'medium', 'high'] as const).map((pq) => (
+                  <button
+                    key={pq}
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...saveData.settings,
+                        physicsQuality: pq,
+                      })
+                    }
+                    className={`px-2.5 py-1 rounded text-xs capitalize cursor-pointer ${
+                      saveData.settings.physicsQuality === pq
+                        ? 'bg-violet-600 text-white'
+                        : 'bg-slate-950 text-slate-300'
+                    }`}
+                  >
+                    {pq}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="block text-xs text-slate-300 space-y-1">
+              <span>
+                {t(lang, 'particleLimitLabel')} ({saveData.settings.particleLimit})
+              </span>
+              <input
+                type="range"
+                min={60}
+                max={300}
+                step={20}
+                value={saveData.settings.particleLimit}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    ...saveData.settings,
+                    particleLimit: Number(e.target.value),
+                  })
+                }
+                className="w-full"
+              />
+            </label>
+          </div>
         </div>
       </div>,
     );
@@ -716,14 +842,14 @@ export const RpgModals: React.FC<RpgModalsProps> = ({
 
   if (screen === 'paused') {
     return modalShell(
-      'Game Paused',
+      t(lang, 'gamePaused'),
       `Current Region: ${REGIONS[saveData.region].name} · Level ${saveData.level}`,
       <div className="flex flex-col gap-3 max-w-sm mx-auto">
         <button
           onClick={onClose}
           className="py-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-sm font-semibold text-white cursor-pointer"
         >
-          Resume Game
+          {t(lang, 'resumeGame')}
         </button>
         <div className="grid grid-cols-3 gap-2">
           {['slot_1', 'slot_2', 'slot_3'].map((sid) => (
@@ -740,7 +866,7 @@ export const RpgModals: React.FC<RpgModalsProps> = ({
           onClick={onReturnToMenu}
           className="py-2.5 rounded-lg bg-slate-900 border border-white/15 hover:bg-slate-800 text-sm font-medium text-slate-200 cursor-pointer"
         >
-          Return to Main Menu
+          {t(lang, 'returnMainMenu')}
         </button>
       </div>,
     );

@@ -5,15 +5,31 @@
 
 export type ElementType =
   | 'fire'
+  | 'water'
   | 'ice'
   | 'lightning'
   | 'wind'
+  | 'earth'
   | 'light'
   | 'darkness'
   | 'void'
   | 'physical';
 
 export type MagicElement = Exclude<ElementType, 'physical'>;
+
+export type LanguageCode = 'en' | 'tr';
+
+export type MaterialType =
+  | 'wood'
+  | 'stone'
+  | 'metal'
+  | 'glass'
+  | 'ice'
+  | 'water'
+  | 'sand'
+  | 'soil'
+  | 'cloth'
+  | 'crystal';
 
 export type RegionId = 'aetheria' | 'eldoria' | 'frostveil' | 'ignareth' | 'voidlands';
 
@@ -71,6 +87,77 @@ export type CustomSpellArchetype =
   | 'slash_wave'
   | 'barrier';
 
+export type SpellNodeKind =
+  | 'element_source'
+  | 'shape'
+  | 'behavior'
+  | 'trigger'
+  | 'condition'
+  | 'timer'
+  | 'physics_force'
+  | 'elemental_reaction'
+  | 'area_effect'
+  | 'explosion'
+  | 'vfx'
+  | 'sfx'
+  | 'spell_output';
+
+export type SpellConditionType =
+  | 'target_is_wet'
+  | 'target_is_burning'
+  | 'target_is_frozen'
+  | 'hit_wall_or_ground'
+  | 'target_within_radius';
+
+export interface SpellNodeData {
+  id: string;
+  kind: SpellNodeKind;
+  label: string;
+  x: number;
+  y: number;
+  params: {
+    element?: MagicElement;
+    shape?: CustomSpellArchetype;
+    behavior?: 'homing' | 'piercing' | 'bouncing' | 'splitting' | 'chaining' | 'pulling' | 'pushing';
+    trigger?: 'player_input' | 'collision' | 'timer' | 'proximity';
+    condition?: SpellConditionType;
+    delaySeconds?: number;
+    force?: number;
+    radius?: number;
+    damage?: number;
+    particleCount?: number;
+    colorHex?: string;
+    sfxKind?: string;
+    reactionBonus?: number;
+    igniteEnv?: boolean;
+    spawnFragments?: boolean;
+  };
+}
+
+export interface SpellEdgeData {
+  id: string;
+  fromNodeId: string;
+  fromPort: 'out' | 'then' | 'else';
+  toNodeId: string;
+}
+
+export interface SpellNodeGraph {
+  nodes: SpellNodeData[];
+  edges: SpellEdgeData[];
+}
+
+export interface SpellEvolutionBranch {
+  branchId: 'a' | 'b';
+  name: string;
+  description: string;
+  requiredResearchXp: number;
+  damageMult: number;
+  radiusBonus: number;
+  splitCount?: number;
+  forceBonus?: number;
+  chainBonus?: number;
+}
+
 export interface CustomSpellData {
   formatVersion: 1;
   id: string;
@@ -95,6 +182,7 @@ export interface CustomSpellData {
   collection: string;
   favorite: boolean;
   createdAt: string;
+  nodeGraph?: SpellNodeGraph;
 }
 
 export interface SpellComboDefinition {
@@ -110,8 +198,11 @@ export interface SpellComboDefinition {
 
 export type StatusEffectType =
   | 'burning'
+  | 'wet'
   | 'frozen'
   | 'shocked'
+  | 'stunned'
+  | 'molten'
   | 'lifted'
   | 'gravity_pulled'
   | 'time_slowed'
@@ -295,6 +386,9 @@ export interface GameSettings {
   audio: AudioSettings;
   mouseSensitivity: number;
   invertY: boolean;
+  language: LanguageCode;
+  physicsQuality: 'low' | 'medium' | 'high';
+  particleLimit: number;
 }
 
 export interface SaveSlotData {
@@ -315,6 +409,9 @@ export interface SaveSlotData {
   stamina: number;
   spellLevels: Record<string, number>;
   evolvedSpells: string[];
+  spellResearchXp: Record<string, number>;
+  researchPoints: number;
+  chosenEvolutionBranches: Record<string, 'a' | 'b'>;
   customSpells: CustomSpellData[];
   equippedSpellIds: [string, string, string, string, string]; // slots 1-5
   qSpellId: string;
@@ -404,5 +501,7 @@ export interface HudSnapshot {
   ascensionTimer: number;
   barrierTimer: number;
   domainActive: boolean;
+  heldObjectName: string | null;
+  language: LanguageCode;
   notifications: Array<{ id: number; text: string; tone: 'info' | 'loot' | 'level' | 'combo' }>;
 }

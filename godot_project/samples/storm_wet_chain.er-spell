@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "id": "storm_wet_chain_node_spell",
+  "name": "Tempest Wet-Chain Arc",
+  "description": "Custom node-graph spell: fires a lightning orb that chains onto wet targets and explodes on walls.",
+  "creator": "Astra Sandbox",
+  "element": "lightning",
+  "delivery": "projectile",
+  "rarity": "epic",
+  "manaCost": 28,
+  "cooldown": 2.8,
+  "baseDamage": 56,
+  "aoeRadius": 4.2,
+  "projectileSpeed": 30,
+  "duration": 2.4,
+  "physicsForce": 18,
+  "particleCount": 96,
+  "physicsObjectLimit": 8,
+  "statusEffect": "shock",
+  "statusDuration": 3.5,
+  "colorPrimary": "#fde047",
+  "colorSecondary": "#38bdf8",
+  "tags": ["node-graph", "conditional", "lightning"],
+  "nodeGraph": {
+    "nodes": [
+      { "id": "n1", "kind": "element_source", "label": "Lightning Source", "x": 40, "y": 80, "params": { "element": "lightning", "power": 56 } },
+      { "id": "n2", "kind": "shape", "label": "Projectile Orb", "x": 250, "y": 80, "params": { "delivery": "projectile", "speed": 30, "radius": 4.2 } },
+      { "id": "n3", "kind": "condition", "label": "IF Target Wet", "x": 460, "y": 60, "params": { "condition": "target_is_wet" } },
+      { "id": "n4", "kind": "elemental_reaction", "label": "Chain Lightning", "x": 680, "y": 60, "params": { "force": 18 } },
+      { "id": "n5", "kind": "spell_output", "label": "Spell Output", "x": 900, "y": 80, "params": {} }
+    ],
+    "edges": [
+      { "id": "e1", "fromNodeId": "n1", "fromPort": "out", "toNodeId": "n2", "toPort": "in" },
+      { "id": "e2", "fromNodeId": "n2", "fromPort": "out", "toNodeId": "n3", "toPort": "in" },
+      { "id": "e3", "fromNodeId": "n3", "fromPort": "then", "toNodeId": "n4", "toPort": "in" },
+      { "id": "e4", "fromNodeId": "n4", "fromPort": "out", "toNodeId": "n5", "toPort": "in" }
+    ]
+  }
+}
