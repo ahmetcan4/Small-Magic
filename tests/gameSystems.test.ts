@@ -327,7 +327,36 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
     physics.dispose();
   });
 
-  it('TEST 6: destructible glass and crystal shatter when HP reaches 0', () => {
+  it('TEST 6: pooled debris rigid bodies collide with the terrain and settle', async () => {
+    const physics = new PhysicsWorld();
+    await physics.init();
+
+    const groundY = groundHeightAt(0, 0);
+    const debris = physics.addDynamicBox(
+      'pooled_debris_test',
+      0,
+      groundY + 8,
+      0,
+      0.18,
+      0.18,
+      0.18,
+      0.45,
+      'debris',
+      false,
+      { density: 0.45, friction: 0.62, restitution: 0.16 },
+    );
+
+    debris.setLinvel({ x: 1.5, y: -2, z: 0.5 }, true);
+    for (let i = 0; i < 180; i++) physics.step(1 / 60);
+
+    const settled = debris.translation();
+    expect(settled.y).toBeGreaterThan(groundY + 0.05);
+    expect(Math.abs(debris.linvel().y)).toBeLessThan(1.5);
+
+    physics.dispose();
+  });
+
+  it('TEST 7: destructible glass and crystal shatter when HP reaches 0', () => {
     const glass = createMaterialSimState('glass');
     expect(glass.broken).toBe(false);
     applyElementToMaterialState(glass, 'earth', 25);
@@ -339,7 +368,7 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
     expect(crystal.broken).toBe(true);
   });
 
-  it('TEST 7: custom node spell validates against cycles, compiles, and evaluates IF conditions', () => {
+  it('TEST 8: custom node spell validates against cycles, compiles, and evaluates IF conditions', () => {
     const wetStormGraph = createConditionalLightningWetGraph();
     expect(validateSpellNodeGraph(wetStormGraph).ok).toBe(true);
 
@@ -404,7 +433,7 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
     expect(parseAndValidateErSpell(expensivePayload).ok).toBe(false);
   });
 
-  it('TEST 9: enemies take amplified damage from elemental weaknesses and wet lightning conduction', () => {
+  it('TEST 12: enemies take amplified damage from elemental weaknesses and wet lightning conduction', () => {
     const weakMult = computeElementalMultiplier('lightning', 'lightning', 'earth');
     const resistMult = computeElementalMultiplier('earth', 'lightning', 'earth');
     expect(weakMult).toBeGreaterThan(1.4);
