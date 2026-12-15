@@ -288,6 +288,15 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
     const physics = new PhysicsWorld();
     await physics.init();
 
+    const barrel = physics.addDynamicBox(
+      'shape_test_barrel', 30, 8, 30, 0.5, 0.7, 0.5, 9, 'prop', false, { shape: 'cylinder' },
+    );
+    const boulder = physics.addDynamicBox(
+      'shape_test_boulder', 34, 8, 30, 0.85, 0.8, 0.85, 26, 'prop', false, { shape: 'ball' },
+    );
+    expect(barrel.collider(0).shapeType()).toBe(physics.rapier.ShapeType.Cylinder);
+    expect(boulder.collider(0).shapeType()).toBe(physics.rapier.ShapeType.Ball);
+
     const body = physics.addDynamicBox('grab_cube', -12, 1.5, 12, 0.6, 0.6, 0.6, 10, 'prop', false, {
       density: MATERIAL_PROPERTIES.wood.density,
       friction: MATERIAL_PROPERTIES.wood.friction,

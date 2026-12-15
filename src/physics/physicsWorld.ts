@@ -61,7 +61,12 @@ export class PhysicsWorld {
     mass = 12,
     kind: PhysicsBodyRecord['kind'] = 'prop',
     fixed = false,
-    materialOpts?: { density?: number; friction?: number; restitution?: number },
+    materialOpts?: {
+      density?: number;
+      friction?: number;
+      restitution?: number;
+      shape?: 'cuboid' | 'cylinder' | 'ball';
+    },
   ): RAPIER.RigidBody {
     const desc = fixed
       ? this.rapier.RigidBodyDesc.fixed().setTranslation(x, y, z)
@@ -71,7 +76,13 @@ export class PhysicsWorld {
           .setAngularDamping(0.45);
     const body = this.world.createRigidBody(desc);
     const volumeDensity = Math.max(0.4, mass / Math.max(0.1, 8 * hx * hy * hz));
-    const collider = this.rapier.ColliderDesc.cuboid(hx, hy, hz)
+    const shape = materialOpts?.shape ?? 'cuboid';
+    const colliderDesc = shape === 'cylinder'
+      ? this.rapier.ColliderDesc.cylinder(hy, Math.max(hx, hz))
+      : shape === 'ball'
+        ? this.rapier.ColliderDesc.ball(Math.max(hx, hy, hz))
+        : this.rapier.ColliderDesc.cuboid(hx, hy, hz);
+    const collider = colliderDesc
       .setDensity(materialOpts?.density ?? volumeDensity)
       .setRestitution(materialOpts?.restitution ?? 0.25)
       .setFriction(materialOpts?.friction ?? 0.75);
