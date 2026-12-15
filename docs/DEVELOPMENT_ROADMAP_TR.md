@@ -13,7 +13,9 @@
 ## 2. Mevcut kodun ilk değerlendirmesi
 
 - Rapier3D dünyası, heightfield arazi collider'ı, dinamik kutular, impulslar ve alan kuvvetleri mevcut.
-- Nesne tutma şu an gövdeyi hedef konuma taşıyor. Daha doğal bir his için fizik tabanlı spring/joint tutuşuna dönüştürülmeli.
+- Nesne tutma artık hedefe ışınlama yerine sönümlü spring kuvveti kullanıyor; raycast hedef seçimi ilk görünen yüzeyi esas alıyor.
+- Yıkım parçaları için 48 elemanlı sınırlı Rapier rigid-body havuzu eklendi; parçalar çarpışıyor, zemine düşüyor ve süre sonunda uyutularak yeniden kullanılıyor.
+- Kuvvet sistemlerinin kullandığı kayıtlı kütle artık collider oluşturulduktan sonra Rapier'in çözdüğü gerçek gövde kütlesinden alınıyor.
 - Malzeme sistemi sıcaklık, yanma, ıslanma, donma ve elektriklenme sayaçlarını takip ediyor. Bu iyi bir oyun simülasyonu başlangıcı; gerçek termodinamik veya akışkan simülasyonu olarak sunulmamalı.
 - Yıkım parçaları şu an önceden ayrılmış görsel havuzunda hız/ömür ile güncelleniyor. İlk fizik laboratuvarı aşamasında kritik parçalar Rapier rigid body olmalı; uzak ve küçük parçalar performans için görsel parçacık kalabilir.
 - Dünya varlıklarında toon materyalleri bulunuyor. Hedef görsel yön, fizik gerçekçiliğini korurken daha doğal PBR materyal, ışık, gölge ve çevresel yansıma kullanmak.
