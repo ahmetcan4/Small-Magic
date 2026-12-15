@@ -76,7 +76,10 @@ export class PhysicsWorld {
       .setRestitution(materialOpts?.restitution ?? 0.25)
       .setFriction(materialOpts?.friction ?? 0.75);
     this.world.createCollider(collider, body);
-    this.bodies.set(id, { id, body, kind, mass });
+    // Record Rapier's resolved mass after collider density and volume have
+    // been applied. Force/impulse systems must use the same mass as the solver.
+    const resolvedMass = fixed ? mass : Math.max(0.1, body.mass());
+    this.bodies.set(id, { id, body, kind, mass: resolvedMass });
     return body;
   }
 
