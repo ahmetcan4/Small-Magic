@@ -294,6 +294,8 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
       restitution: MATERIAL_PROPERTIES.wood.restitution,
     });
 
+    expect(physics.bodies.get('grab_cube')?.mass).toBeCloseTo(body.mass(), 5);
+
     const nearest = physics.findNearestDynamicBody({ x: -12.8, y: 1.5, z: 12 }, 4.5);
     expect(nearest?.id).toBe('grab_cube');
 
