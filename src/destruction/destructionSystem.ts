@@ -450,7 +450,7 @@ export class DestructionSystem {
     if (!ent || ent.broken) return false;
     ent.body.wakeUp();
     if (throwVelocity) {
-      const mass = Math.max(4, MATERIAL_PROPERTIES[ent.material].density * 10);
+      const mass = Math.max(0.1, ent.body.mass());
       ent.body.applyImpulse(
         {
           x: throwVelocity.x * mass * 0.28,
