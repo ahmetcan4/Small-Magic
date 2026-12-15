@@ -51,12 +51,13 @@ export interface DestructibleEntity {
 interface PooledDebris {
   active: boolean;
   mesh: THREE.Mesh;
-  vel: THREE.Vector3;
-  rotVel: THREE.Vector3;
+  body: RAPIER.RigidBody;
   ttl: number;
 }
 
-const MAX_DEBRIS = 90;
+// A bounded rigid-body pool keeps nearby destruction physical without allowing
+// repeated explosions to create an unbounded number of Rapier bodies.
+const MAX_DEBRIS = 48;
 
 export class DestructionSystem {
   public entities: DestructibleEntity[] = [];
@@ -64,6 +65,7 @@ export class DestructionSystem {
   public particleCap = MAX_DEBRIS;
 
   private debrisPool: PooledDebris[] = [];
+  private readonly grabRaycaster = new THREE.Raycaster();
   private group = new THREE.Group();
   private onExplosionCallback?: (pos: THREE.Vector3, radius: number, damage: number, element: ElementType) => void;
   private onBrokenCallback?: (kind: DestructibleKind, pos: THREE.Vector3) => void;
@@ -90,11 +92,25 @@ export class DestructionSystem {
       mesh.visible = false;
       mesh.castShadow = true;
       this.group.add(mesh);
+      const debrisId = `destruction_debris_${i}`;
+      const body = this.physics.addDynamicBox(
+        debrisId,
+        0,
+        -120,
+        0,
+        0.18,
+        0.18,
+        0.18,
+        0.45,
+        'debris',
+        false,
+        { density: 0.45, friction: 0.62, restitution: 0.16 },
+      );
+      body.sleep();
       this.debrisPool.push({
         active: false,
         mesh,
-        vel: new THREE.Vector3(),
-        rotVel: new THREE.Vector3(),
+        body,
         ttl: 0,
       });
     }
@@ -386,22 +402,40 @@ export class DestructionSystem {
   }
 
   public grabNearest(playerPos: THREE.Vector3, forward: THREE.Vector3): DestructibleEntity | null {
-    if (this.heldEntityId) return null;
-    const lookPoint = playerPos.clone().add(new THREE.Vector3(0, 1.1, 0)).addScaledVector(forward, 1.4);
-    let best: DestructibleEntity | null = null;
-    let bestDist = 4.6;
-    for (const ent of this.entities) {
-      if (ent.broken || !ent.grabbable || ent.body.isFixed()) continue;
-      const d = ent.mesh.position.distanceTo(lookPoint);
-      if (d < bestDist) {
-        bestDist = d;
-        best = ent;
-      }
+    if (this.heldEntityId || forward.lengthSq() < 0.0001) return null;
+
+    // Aim from eye height and select the first visible object surface, rather
+    // than grabbing whichever object's center happens to be nearest.
+    const origin = playerPos.clone().add(new THREE.Vector3(0, 1.1, 0));
+    const direction = forward.clone().normalize();
+    this.grabRaycaster.set(origin, direction);
+    this.grabRaycaster.near = 0.15;
+    this.grabRaycaster.far = 6.5;
+
+    const visibleTargets = this.entities
+      .filter((ent) => !ent.broken && ent.mesh.visible)
+      .map((ent) => ent.mesh);
+    const intersections = this.grabRaycaster.intersectObjects(visibleTargets, true);
+    const firstHit = intersections[0];
+    if (!firstHit) return null;
+
+    // Resolve a hit on any child mesh back to its owning destructible entity.
+    let node: THREE.Object3D | null = firstHit.object;
+    let hitEntity: DestructibleEntity | undefined;
+    while (node && !hitEntity) {
+      hitEntity = this.entities.find((ent) => ent.mesh === node);
+      node = node.parent;
     }
-    if (best) {
-      this.heldEntityId = best.id;
+
+    // Fixed/non-grabbable objects still block the ray, preventing selection
+    // through pillars, walls, or other foreground props.
+    if (!hitEntity || hitEntity.broken || !hitEntity.grabbable || hitEntity.body.isFixed()) {
+      return null;
     }
-    return best;
+
+    this.heldEntityId = hitEntity.id;
+    hitEntity.body.wakeUp();
+    return hitEntity;
   }
 
   public getHeldEntity(): DestructibleEntity | null {
@@ -416,7 +450,7 @@ export class DestructionSystem {
     if (!ent || ent.broken) return false;
     ent.body.wakeUp();
     if (throwVelocity) {
-      const mass = Math.max(4, MATERIAL_PROPERTIES[ent.material].density * 10);
+      const mass = Math.max(0.1, ent.body.mass());
       ent.body.applyImpulse(
         {
           x: throwVelocity.x * mass * 0.28,
@@ -430,17 +464,43 @@ export class DestructionSystem {
   }
 
   private syncSurfaceVisual(ent: DestructibleEntity): void {
+    const spec = MATERIAL_PROPERTIES[ent.sim.material];
+    this.physics.setBodyMaterialProperties(ent.id, spec.friction, spec.restitution);
+
     const surface = ent.mesh.getObjectByName('water_surface') as THREE.Mesh | undefined;
     if (surface && surface.material instanceof THREE.MeshPhysicalMaterial) {
       if (ent.sim.material === 'ice') {
         surface.material.color.set('#bae6fd');
         surface.material.emissive.set('#0284c7');
-        this.physics.setBodyFriction(ent.id, 0.04);
+        surface.material.roughness = 0.16;
+        surface.material.opacity = 0.88;
       } else {
         surface.material.color.set('#0ea5e9');
         surface.material.emissive.set('#0284c7');
-        this.physics.setBodyFriction(ent.id, 0.25);
+        surface.material.roughness = 0.08;
+        surface.material.opacity = 0.78;
       }
+    }
+
+    // Ice blocks can melt as well as basin water can freeze. Keep their
+    // physical material appearance in sync with the material-state transition.
+    if (ent.kind === 'ice_block' || ent.kind === 'ice_barrier') {
+      ent.mesh.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh || !(mesh.material instanceof THREE.MeshPhysicalMaterial)) return;
+        if (ent.sim.material === 'water') {
+          mesh.material.color.set('#0ea5e9');
+          mesh.material.emissive.set('#0284c7');
+          mesh.material.roughness = 0.08;
+          mesh.material.opacity = 0.72;
+        } else {
+          mesh.material.color.set('#7dd3fc');
+          mesh.material.emissive.set('#0369a1');
+          mesh.material.roughness = 0.12;
+          mesh.material.opacity = 0.85;
+        }
+        mesh.material.needsUpdate = true;
+      });
     }
   }
 
@@ -543,7 +603,11 @@ export class DestructionSystem {
       const dir = pos.clone().sub(impactOrigin).normalize();
       for (const d of this.debrisPool) {
         if (d.active && d.mesh.position.distanceTo(pos) < 1.8) {
-          d.vel.addScaledVector(dir, 5.5);
+          d.body.wakeUp();
+          d.body.applyImpulse(
+            { x: dir.x * 2.5, y: dir.y * 2.5, z: dir.z * 2.5 },
+            true,
+          );
         }
       }
     }
@@ -561,19 +625,22 @@ export class DestructionSystem {
       d.active = true;
       d.ttl = 2.6 + Math.random() * 1.1;
       d.mesh.visible = true;
-      d.mesh.position.set(
-        origin.x + (Math.random() - 0.5) * 0.9,
-        origin.y + Math.random() * 0.8,
-        origin.z + (Math.random() - 0.5) * 0.9,
+      const x = origin.x + (Math.random() - 0.5) * 0.9;
+      const y = origin.y + Math.random() * 0.8;
+      const z = origin.z + (Math.random() - 0.5) * 0.9;
+      d.body.setTranslation({ x, y, z }, true);
+      d.body.setLinvel(
+        { x: (Math.random() - 0.5) * 11, y: 4 + Math.random() * 8, z: (Math.random() - 0.5) * 11 },
+        true,
       );
+      d.body.setAngvel(
+        { x: Math.random() * 8, y: Math.random() * 8, z: Math.random() * 8 },
+        true,
+      );
+      d.body.wakeUp();
       d.mesh.scale.setScalar(0.6 + Math.random() * 0.8);
       (d.mesh.material as THREE.MeshToonMaterial).color.set(colorHex);
-      d.vel.set(
-        (Math.random() - 0.5) * 11,
-        4 + Math.random() * 8,
-        (Math.random() - 0.5) * 11,
-      );
-      d.rotVel.set(Math.random() * 8, Math.random() * 8, Math.random() * 8);
+      d.mesh.position.set(x, y, z);
       spawned++;
       activeCount++;
       if (spawned >= count) break;
@@ -589,7 +656,7 @@ export class DestructionSystem {
           .clone()
           .add(new THREE.Vector3(0, 1.55, 0))
           .addScaledVector(playerForward, 2.35);
-        this.physics.setBodyHoldPosition(held.id, holdPos);
+        this.physics.applySpringForceToBody(held.id, holdPos, dt);
       } else {
         this.heldEntityId = null;
       }
@@ -672,20 +739,16 @@ export class DestructionSystem {
       if (d.ttl <= 0) {
         d.active = false;
         d.mesh.visible = false;
+        d.body.setTranslation({ x: 0, y: -120, z: 0 }, false);
+        d.body.setLinvel({ x: 0, y: 0, z: 0 }, false);
+        d.body.setAngvel({ x: 0, y: 0, z: 0 }, false);
+        d.body.sleep();
         continue;
       }
-      d.vel.y -= 20 * dt;
-      d.mesh.position.addScaledVector(d.vel, dt);
-      d.mesh.rotation.x += d.rotVel.x * dt;
-      d.mesh.rotation.y += d.rotVel.y * dt;
-
-      const gy = groundHeightAt(d.mesh.position.x, d.mesh.position.z) + 0.18;
-      if (d.mesh.position.y < gy) {
-        d.mesh.position.y = gy;
-        d.vel.y = Math.abs(d.vel.y) * 0.35;
-        d.vel.x *= 0.72;
-        d.vel.z *= 0.72;
-      }
+      const t = d.body.translation();
+      const r = d.body.rotation();
+      d.mesh.position.set(t.x, t.y, t.z);
+      d.mesh.quaternion.set(r.x, r.y, r.z, r.w);
     }
   }
 }
