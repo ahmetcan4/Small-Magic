@@ -297,15 +297,32 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
     const nearest = physics.findNearestDynamicBody({ x: -12.8, y: 1.5, z: 12 }, 4.5);
     expect(nearest?.id).toBe('grab_cube');
 
-    // Hold in front of Astra
-    physics.setBodyHoldPosition('grab_cube', { x: 0, y: 2.2, z: 3.0 });
-    expect(body.translation().x).toBeCloseTo(0, 3);
-    expect(body.translation().z).toBeCloseTo(3.0, 3);
+    // Spring-force hold must move the body through physics, not teleport it.
+    const holdTarget = { x: -8, y: 3, z: 10 };
+    const startPosition = body.translation();
+    const startDistance = Math.hypot(
+      holdTarget.x - startPosition.x,
+      holdTarget.y - startPosition.y,
+      holdTarget.z - startPosition.z,
+    );
+    physics.applySpringForceToBody('grab_cube', holdTarget, 1 / 60);
+    expect(body.translation().x).toBeCloseTo(startPosition.x, 5);
+    for (let i = 0; i < 60; i++) {
+      physics.applySpringForceToBody('grab_cube', holdTarget, 1 / 60);
+      physics.step(1 / 60);
+    }
+    const heldPosition = body.translation();
+    const heldDistance = Math.hypot(
+      holdTarget.x - heldPosition.x,
+      holdTarget.y - heldPosition.y,
+      holdTarget.z - heldPosition.z,
+    );
+    expect(heldDistance).toBeLessThan(startDistance);
 
-    // Throw forward along -Z
+    // Throw forward along -Z from the carried position.
     physics.applyImpulseToBody('grab_cube', 0, 8, -45);
     for (let i = 0; i < 15; i++) physics.step(1 / 60);
-    expect(body.translation().z).toBeLessThan(1.5);
+    expect(body.translation().z).toBeLessThan(heldPosition.z);
 
     physics.dispose();
   });
