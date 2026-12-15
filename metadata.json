@@ -1,0 +1,6 @@
+{
+  "name": "Ethereal Requiem",
+  "description": "Ethereal Requiem — Anime Magic Sandbox RPG featuring real-time elemental spellcasting, spell combinations, destructible physics, five explorable regions, boss battles, and RPG progression.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
