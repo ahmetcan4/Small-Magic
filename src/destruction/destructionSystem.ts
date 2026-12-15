@@ -400,6 +400,7 @@ export class DestructionSystem {
     }
     if (best) {
       this.heldEntityId = best.id;
+      best.body.wakeUp();
     }
     return best;
   }
@@ -589,7 +590,7 @@ export class DestructionSystem {
           .clone()
           .add(new THREE.Vector3(0, 1.55, 0))
           .addScaledVector(playerForward, 2.35);
-        this.physics.setBodyHoldPosition(held.id, holdPos);
+        this.physics.applySpringForceToBody(held.id, holdPos, dt);
       } else {
         this.heldEntityId = null;
       }
