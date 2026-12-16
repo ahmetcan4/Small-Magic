@@ -273,7 +273,7 @@ export class EnemyManager {
     }
   }
 
-  public update(dt: number, playerPos: THREE.Vector3, playerDead: boolean): void {
+  public update(dt: number, playerPos: THREE.Vector3, playerDead: boolean, detectMult = 1): void {
     for (const e of this.enemies) {
       if (e.aiState === 'dead') {
         e.respawnTimer -= dt;
@@ -326,11 +326,12 @@ export class EnemyManager {
       if (e.dodgeCooldown > 0) e.dodgeCooldown -= effDt;
 
       // AI state transitions
-      if (playerDead || distToPlayer > e.archetype.detectRange * 1.4) {
+      const detect = e.archetype.detectRange * detectMult;
+      if (playerDead || distToPlayer > detect * 1.4) {
         e.aiState = 'patrol';
       } else if (distToPlayer <= e.archetype.attackRange) {
         e.aiState = 'attack';
-      } else if (distToPlayer <= e.archetype.detectRange) {
+      } else if (distToPlayer <= detect) {
         e.aiState = 'chase';
       }
 

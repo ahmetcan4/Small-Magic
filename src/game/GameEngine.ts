@@ -1,3 +1,11 @@
+import {
+  activateBuff,
+  cooldownRate,
+  enemyDetectMultiplier,
+  meleeDamageMultiplier,
+  meleeRadiusMultiplier,
+  spellDamageMultiplier,
+} from '../magic/playerBuffs';
 import * as THREE from 'three';
 import type {
   ActiveScreen,
@@ -20,6 +28,7 @@ import {
   groundHeightAt,
   isLavaAt,
   stepWaterFreezeTimers,
+  WORLD_HALF_SIZE,
   type WorldBuildResult,
 } from '../world/terrain';
 import { REGIONS } from '../regions/regionData';
@@ -265,6 +274,23 @@ export class GameEngine {
           evolved ? 'Soul Ascension: Celestial Overdrive!' : 'Soul Ascension Awakened!',
           'combo',
         );
+      },
+      onDashPlayer: (dir, distance) => {
+        const lim = WORLD_HALF_SIZE - 4;
+        const nx = Math.max(-lim, Math.min(lim, this.player.position.x + dir.x * distance));
+        const nz = Math.max(-lim, Math.min(lim, this.player.position.z + dir.z * distance));
+        this.player.teleport(nx, nz);
+        this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.45);
+      },
+      onTeleportPlayer: (x, z) => {
+        const lim = WORLD_HALF_SIZE - 4;
+        this.player.teleport(Math.max(-lim, Math.min(lim, x)), Math.max(-lim, Math.min(lim, z)));
+        this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.25);
+      },
+      onPlayerBuff: (kind, duration) => {
+        activateBuff(this.player.buffs, kind, duration);
+        const label = kind === 'haste' ? 'Chrono Acceleration' : kind === 'shadow_form' ? 'Umbral Transformation' : 'Spirit Blade';
+        this.pushNotification(`${label} active!`, 'combo');
       },
       onTriggerBarrier: (duration, shieldGain, evolved) => {
         this.player.activateInfiniteBarrier(duration, shieldGain, evolved);
@@ -733,10 +759,11 @@ export class GameEngine {
     this.audio.playSfx('sword');
     const fwd = new THREE.Vector3(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
     const hitCenter = this.player.position.clone().addScaledVector(fwd, heavy ? 2.4 : 1.9);
-    const radius = heavy ? 4.2 : 3.0;
+    const radius = (heavy ? 4.2 : 3.0) * meleeRadiusMultiplier(this.player.buffs);
     const isCrit = Math.random() < stats.critChance;
     const rawDmg = Math.round(
-      stats.attackPower * (heavy ? 1.85 : 1.0 + (res as { step?: number }).step! * 0.12) * (isCrit ? 1.6 : 1.0),
+      stats.attackPower * (heavy ? 1.85 : 1.0 + (res as { step?: number }).step! * 0.12) * (isCrit ? 1.6 : 1.0) *
+        meleeDamageMultiplier(this.player.buffs),
     );
 
     const targets = [...this.enemies.getHitTargets(), ...this.bosses.getHitTargets()];
@@ -1243,8 +1270,10 @@ export class GameEngine {
     this.destruction.update(dt, this.player.position, playerFwd);
 
     const allTargets = [...this.enemies.getHitTargets(), ...this.bosses.getHitTargets()];
+    this.spells.damageMultiplier = spellDamageMultiplier(this.player.buffs);
+    this.spells.cooldownRate = cooldownRate(this.player.buffs);
     this.spells.update(dt, allTargets, this.player.position);
-    this.enemies.update(dt, this.player.position, this.player.isDead);
+    this.enemies.update(dt, this.player.position, this.player.isDead, enemyDetectMultiplier(this.player.buffs));
     this.bosses.update(dt, this.player.position, this.player.isDead);
 
     // Dynamic Combat Music check

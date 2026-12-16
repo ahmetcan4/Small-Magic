@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { ShadowSummons, type ServantTarget } from './shadowSummons';
+import type { PlayerBuffKind } from './playerBuffs';
 import { consumeArcaneCharge, ARCANE_SURGE_CHARGES, ARCANE_SURGE_DURATION } from './elementalReactions';
 import type { ArcaneAmplifier } from './elementalReactions';
 import type { CustomSpellData, ElementType, MagicElement, SpellDefinition } from '../core/types';
@@ -117,12 +119,20 @@ export interface SpellSystemCallbacks {
   onAirLiftPlayer: (vy: number) => void;
   onTriggerAscension: (duration: number, evolved: boolean) => void;
   onTriggerBarrier: (duration: number, shieldGain: number, evolved: boolean) => void;
+  /** Optional hooks for movement abilities and timed buffs (no-ops when omitted, e.g. in tests). */
+  onDashPlayer?: (dir: THREE.Vector3, distance: number) => void;
+  onTeleportPlayer?: (x: number, z: number) => void;
+  onPlayerBuff?: (kind: PlayerBuffKind, duration: number) => void;
 }
 
 export class SpellSystem {
   /** Arcane Surge amplifier state (charges and expiry on the spell clock). */
   public arcaneAmp: ArcaneAmplifier = { charges: 0, expiresAt: 0 };
   private clock = 0;
+  /** Global multipliers set each frame by the engine from player buffs. */
+  public damageMultiplier = 1;
+  public cooldownRate = 1;
+  public summons!: ShadowSummons;
 
   public cooldowns: Record<string, number> = {};
   private projectiles: ActiveProjectile[] = [];
@@ -141,6 +151,7 @@ export class SpellSystem {
     private callbacks: SpellSystemCallbacks,
   ) {
     scene.add(this.group);
+    this.summons = new ShadowSummons(this.group);
     const ringGeo = new THREE.SphereGeometry(1, 14, 12);
     for (let i = 0; i < 28; i++) {
       const mat = new THREE.MeshBasicMaterial({
@@ -305,7 +316,7 @@ export class SpellSystem {
     const calc = calculateSpellDamage(spell, spellLevel, spellPower, critChance, Math.random, isEvolved);
     const domainCheck = this.isPointInDomain(origin);
     const domainBonus = domainCheck.active ? (domainCheck.evolved ? 1.5 : 1.35) : 1.0;
-    const damage = Math.round(calc.damage * domainBonus * arcaneDamageMult);
+    const damage = Math.round(calc.damage * domainBonus * arcaneDamageMult * this.damageMultiplier);
     const isCrit = calc.isCrit;
 
     const forward = aimDir.clone().setY(0).normalize();
@@ -451,9 +462,54 @@ export class SpellSystem {
       return true;
     }
 
+    // 4b. Movement and summon abilities
+    if (spell.castType === 'dash') {
+      const dist = spell.range;
+      const end = origin.clone().addScaledVector(forward, dist);
+      const ab = end.clone().sub(origin).setY(0);
+      const abLen2 = Math.max(0.0001, ab.lengthSq());
+      for (const t of targets) {
+        const ap = t.position.clone().sub(origin).setY(0);
+        const k = Math.min(1, Math.max(0, ap.dot(ab) / abLen2));
+        const closest = origin.clone().addScaledVector(ab, k);
+        const d = Math.hypot(t.position.x - closest.x, t.position.z - closest.z);
+        if (d <= spell.radius + t.radius) {
+          t.applyHit(damage, spell.element, isCrit, forward.clone().multiplyScalar(8).setY(2), spell.statusEffect, spell.statusDuration);
+        }
+      }
+      for (let i = 0; i <= 4; i++) {
+        const pt = origin.clone().addScaledVector(ab, i / 4).add(new THREE.Vector3(0, 1, 0));
+        this.destruction.damageInRadius(pt, spell.radius * 0.7, Math.round(damage * 0.5), 'lightning');
+        this.spawnBurst(pt, colorPrimary, 2.2, 0.35);
+      }
+      this.callbacks.onDashPlayer?.(forward.clone(), dist);
+      this.callbacks.onCameraShake(0.25);
+      return true;
+    }
+
+    if (spell.castType === 'blink') {
+      const dest = origin.clone().addScaledVector(forward, spell.range);
+      this.spawnBurst(origin.clone().add(new THREE.Vector3(0, 1, 0)), colorPrimary, 2.6, 0.45);
+      this.callbacks.onTeleportPlayer?.(dest.x, dest.z);
+      this.detonateArea(dest, spell.radius, damage, spell.element, isCrit, spell.physicsForce, targets, spell.statusEffect, spell.statusDuration, colorPrimary);
+      return true;
+    }
+
+    if (spell.castType === 'summon') {
+      this.summons.summon(origin, Math.max(8, Math.round(damage)));
+      this.spawnBurst(origin.clone().add(new THREE.Vector3(0, 0.6, 0)), colorPrimary, 4, 0.7);
+      this.callbacks.onCameraShake(0.2);
+      return true;
+    }
+
     // 5. Buff spells (Sanctuary Heal & Wind Surge)
     if (spell.castType === 'buff') {
-      if (spell.id === 'arcane_surge') {
+      if (spell.id === 'spirit_blade' || spell.id === 'time_acceleration' || spell.id === 'shadow_transformation') {
+        const kind: PlayerBuffKind =
+          spell.id === 'spirit_blade' ? 'spirit_blade' : spell.id === 'time_acceleration' ? 'haste' : 'shadow_form';
+        this.callbacks.onPlayerBuff?.(kind, spell.duration);
+        this.spawnBurst(origin.clone().add(new THREE.Vector3(0, 1, 0)), colorPrimary, 3.4, 0.7);
+      } else if (spell.id === 'arcane_surge') {
         this.arcaneAmp = { charges: ARCANE_SURGE_CHARGES, expiresAt: this.clock + ARCANE_SURGE_DURATION };
         this.spawnBurst(origin.clone().add(new THREE.Vector3(0, 1, 0)), colorPrimary, 3.8, 0.8);
       } else if (spell.id === 'sanctuary_heal') {
@@ -1194,9 +1250,18 @@ export class SpellSystem {
 
   public update(dt: number, targets: SpellHitTarget[], playerPos?: THREE.Vector3): void {
     this.clock += dt;
+    if (this.summons.servants.length > 0) {
+      const servantTargets: ServantTarget[] = targets.map((t) => ({
+        id: t.id,
+        position: t.position,
+        radius: t.radius,
+        hit: (d, kb) => t.applyHit(d, 'darkness', false, kb),
+      }));
+      this.summons.update(dt, servantTargets, playerPos ?? new THREE.Vector3());
+    }
     for (const key of Object.keys(this.cooldowns)) {
       if (this.cooldowns[key] > 0) {
-        this.cooldowns[key] = Math.max(0, this.cooldowns[key] - dt);
+        this.cooldowns[key] = Math.max(0, this.cooldowns[key] - dt * this.cooldownRate);
       }
     }
 

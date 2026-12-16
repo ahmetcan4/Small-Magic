@@ -54,7 +54,10 @@ export type SpellCastType =
   | 'afterimage'
   | 'dragon'
   | 'barrier'
-  | 'ascension';
+  | 'ascension'
+  | 'dash'
+  | 'blink'
+  | 'summon';
 
 export interface SpellDefinition {
   id: string;

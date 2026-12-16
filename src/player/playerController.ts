@@ -1,3 +1,4 @@
+import { createBuffState, moveSpeedMultiplier, tickBuffs, type PlayerBuffState } from '../magic/playerBuffs';
 import * as THREE from 'three';
 import type { AstraAnimState, AstraRig } from './astraModel';
 import type { DerivedStats } from '../core/types';
@@ -56,6 +57,7 @@ export class PlayerController {
   public shieldHp = 0;
   public shieldTimer = 0;
   public ascensionTimer = 0;
+  public buffs: PlayerBuffState = createBuffState();
   public ascensionEvolved = false;
   public infiniteBarrierTimer = 0;
   public infiniteBarrierEvolved = false;
@@ -225,7 +227,9 @@ export class PlayerController {
       this.stamina = Math.min(stats.maxStamina, this.stamina + stats.staminaRegen * dt);
     }
 
-    const effectiveMoveSpeed = this.ascensionTimer > 0 ? stats.moveSpeed * 1.32 : stats.moveSpeed;
+    tickBuffs(this.buffs, dt);
+    const effectiveMoveSpeed =
+      (this.ascensionTimer > 0 ? stats.moveSpeed * 1.32 : stats.moveSpeed) * moveSpeedMultiplier(this.buffs);
     const canSprint = input.sprint && this.stamina > 4;
     const { vx, vz, isMoving, targetYaw } = computeMovementVelocity(
       {

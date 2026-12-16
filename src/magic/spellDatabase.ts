@@ -1,6 +1,7 @@
 import type { MagicElement, SpellComboDefinition, SpellDefinition } from '../core/types';
 import { ANIME_INSPIRED_SPELLS } from './animeSpells';
 import { ARCANE_SPELLS } from './arcaneSpells';
+import { ABILITY_SPELLS } from './abilitySpells';
 
 export const SPELLS: Record<string, SpellDefinition> = {
   fireball: {
@@ -405,6 +406,7 @@ export const SPELLS: Record<string, SpellDefinition> = {
   },
   ...ANIME_INSPIRED_SPELLS,
   ...ARCANE_SPELLS,
+  ...ABILITY_SPELLS,
 };
 
 export const SPELL_LIST: SpellDefinition[] = Object.values(SPELLS);
