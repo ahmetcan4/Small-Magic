@@ -8,6 +8,7 @@ import {
   type EnemyArchetype,
 } from './enemyDatabase';
 import { groundHeightAt } from '../world/terrain';
+import { applyElementalReaction } from '../magic/elementalReactions';
 import { createContactShadowTexture } from '../assets/proceduralTextures';
 import type { SpellHitTarget } from '../magic/spellSystem';
 
@@ -241,21 +242,9 @@ export class EnemyManager {
       enemy.archetype.resistance,
     );
 
-    // Real elemental surface/status interactions on enemies:
-    if (element === 'water') {
-      enemy.wetTimer = Math.max(enemy.wetTimer, Math.max(6, statusDuration));
-      enemy.burnTimer = 0; // Water extinguishes fire
-    } else if (element === 'fire' && enemy.wetTimer > 0) {
-      enemy.wetTimer = 0; // Fire evaporates wet status
-      mult *= 0.85;
-    } else if (element === 'ice' && enemy.wetTimer > 0) {
-      enemy.wetTimer = 0;
-      enemy.freezeTimer = Math.max(enemy.freezeTimer, 5.0);
-      mult *= 1.35; // Wet target freezes harder
-    } else if (element === 'lightning' && enemy.wetTimer > 0) {
-      mult *= 1.45; // Wet target conducts electricity
-      enemy.shockTimer = Math.max(enemy.shockTimer, 4.0);
-    }
+    // Real elemental surface/status interactions on enemies (see magic/elementalReactions.ts)
+    const reactionResult = applyElementalReaction(enemy, element, statusDuration, mult);
+    mult = reactionResult.multiplier;
 
     const finalDmg = Math.max(1, Math.round(rawDamage * mult));
     enemy.hp = Math.max(0, enemy.hp - finalDmg);

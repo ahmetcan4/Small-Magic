@@ -114,9 +114,9 @@ export class AudioEngine {
       return;
     }
 
-    if (kind === 'ice' || kind === 'light' || kind === 'levelup') {
+    if (kind === 'ice' || kind === 'light' || kind === 'levelup' || kind === 'arcane') {
       osc.type = 'sine';
-      const base = kind === 'levelup' ? 523.25 : kind === 'light' ? 660 : 880;
+      const base = kind === 'levelup' ? 523.25 : kind === 'light' ? 660 : kind === 'arcane' ? 740 : 880;
       osc.frequency.setValueAtTime(base, now);
       osc.frequency.exponentialRampToValueAtTime(base * 1.5, now + 0.28);
       gain.gain.setValueAtTime(0.2, now);

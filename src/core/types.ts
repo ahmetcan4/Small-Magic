@@ -13,6 +13,7 @@ export type ElementType =
   | 'light'
   | 'darkness'
   | 'void'
+  | 'arcane'
   | 'physical';
 
 export type MagicElement = Exclude<ElementType, 'physical'>;

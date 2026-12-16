@@ -1,5 +1,5 @@
 import type { CustomSpellData } from '../core/types';
-import { ER_SPELL_FORMAT_VERSION, exportErSpellJson } from './customSpellSchema';
+import { ER_SPELL_FORMAT_VERSION, exportErSpellJson, parseAndValidateErSpell } from './customSpellSchema';
 
 const COMMUNITY_LIBRARY_STORAGE_KEY = 'er_community_spell_library_v1';
 
@@ -114,7 +114,15 @@ export function loadPersistedCustomLibrary(): CustomSpellData[] {
     const raw = localStorage.getItem(COMMUNITY_LIBRARY_STORAGE_KEY);
     if (!raw) return structuredClone(COMMUNITY_SHOWCASE_SPELLS.slice(0, 2));
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) return parsed as CustomSpellData[];
+    if (Array.isArray(parsed)) {
+      // Never trust storage: re-validate every spell through the same pipeline as .er-spell imports.
+      const valid: CustomSpellData[] = [];
+      for (const item of parsed.slice(0, 200)) {
+        const res = parseAndValidateErSpell(JSON.stringify(item));
+        if (res.ok && res.spell) valid.push(res.spell);
+      }
+      return valid;
+    }
   } catch {
     // ignore storage errors
   }

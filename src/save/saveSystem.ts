@@ -57,6 +57,8 @@ export function createNewGameSave(slotId = 'slot_1', settings?: GameSettings): S
       tidal_wave: 1,
       stone_bastion: 1,
       seismic_quake: 1,
+      arcane_bolt: 1,
+      arcane_surge: 1,
       ...animeLevels,
     },
     evolvedSpells: [],

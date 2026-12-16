@@ -1,4 +1,5 @@
 import { MAGIC_ELEMENTS } from '../core/constants';
+import { sanitizeImportedNodeGraph } from './spellGraphSanitizer';
 import type {
   CustomSpellArchetype,
   CustomSpellData,
@@ -281,16 +282,10 @@ export function parseAndValidateErSpell(rawInput: string): SpellValidationResult
   }
 
   let cleanGraph: CustomSpellData['nodeGraph'] | undefined;
-  if (raw.nodeGraph && typeof raw.nodeGraph === 'object' && !Array.isArray(raw.nodeGraph)) {
-    const ng = raw.nodeGraph as { nodes?: unknown; edges?: unknown };
-    if (Array.isArray(ng.nodes) && Array.isArray(ng.edges) && ng.nodes.length <= 24 && ng.edges.length <= 36) {
-      cleanGraph = {
-        nodes: ng.nodes.slice(0, 24) as NonNullable<CustomSpellData['nodeGraph']>['nodes'],
-        edges: ng.edges.slice(0, 36) as NonNullable<CustomSpellData['nodeGraph']>['edges'],
-      };
-    } else {
-      errors.push('nodeGraph exceeds maximum node (24) or edge (36) limits.');
-    }
+  if (raw.nodeGraph !== undefined && raw.nodeGraph !== null) {
+    const sanitized = sanitizeImportedNodeGraph(raw.nodeGraph);
+    if (sanitized.graph) cleanGraph = sanitized.graph;
+    else errors.push(...sanitized.errors.map((m) => `nodeGraph: ${m}`));
   }
 
   if (errors.length > 0) {

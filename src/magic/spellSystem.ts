@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { consumeArcaneCharge, ARCANE_SURGE_CHARGES, ARCANE_SURGE_DURATION } from './elementalReactions';
+import type { ArcaneAmplifier } from './elementalReactions';
 import type { CustomSpellData, ElementType, MagicElement, SpellDefinition } from '../core/types';
 import { ELEMENT_COLORS } from '../core/constants';
 import {
@@ -8,7 +10,7 @@ import {
   getEffectiveManaCost,
   SPELLS,
 } from './spellDatabase';
-import { customSpellToEngineDefinition } from './customSpellSchema';
+import { customSpellToEngineDefinition, ER_SPELL_LIMITS } from './customSpellSchema';
 import type { PhysicsWorld } from '../physics/physicsWorld';
 import type { DestructionSystem } from '../destruction/destructionSystem';
 import { freezeWaterAt, groundHeightAt, isConductiveWaterAt, meltWaterAt } from '../world/terrain';
@@ -118,6 +120,10 @@ export interface SpellSystemCallbacks {
 }
 
 export class SpellSystem {
+  /** Arcane Surge amplifier state (charges and expiry on the spell clock). */
+  public arcaneAmp: ArcaneAmplifier = { charges: 0, expiresAt: 0 };
+  private clock = 0;
+
   public cooldowns: Record<string, number> = {};
   private projectiles: ActiveProjectile[] = [];
   private fields: ActiveField[] = [];
@@ -276,10 +282,21 @@ export class SpellSystem {
       this.resolveSpell(spellId);
     if (!baseSpell) return false;
     const branched = applyEvolutionBranchToSpell(baseSpell, this.chosenBranches);
-    const spell = branched.spell;
+    let spell = branched.spell;
 
     const cost = getEffectiveManaCost(spell, spellLevel);
     if ((this.cooldowns[spellId] ?? 0) > 0) return false;
+
+    // Arcane Surge: amplify this cast (Surge itself is not amplified).
+    let arcaneDamageMult = 1;
+    if (spell.id !== 'arcane_surge') {
+      const amp = consumeArcaneCharge(this.arcaneAmp, this.clock);
+      arcaneDamageMult = amp.damageMult;
+      if (amp.radiusMult !== 1) {
+        spell = { ...spell, radius: spell.radius * amp.radiusMult };
+        this.callbacks.onPlaySfx('arcane');
+      }
+    }
 
     consumeMana(cost);
     this.cooldowns[spellId] = getEffectiveCooldown(spell, spellLevel);
@@ -288,7 +305,7 @@ export class SpellSystem {
     const calc = calculateSpellDamage(spell, spellLevel, spellPower, critChance, Math.random, isEvolved);
     const domainCheck = this.isPointInDomain(origin);
     const domainBonus = domainCheck.active ? (domainCheck.evolved ? 1.5 : 1.35) : 1.0;
-    const damage = Math.round(calc.damage * domainBonus);
+    const damage = Math.round(calc.damage * domainBonus * arcaneDamageMult);
     const isCrit = calc.isCrit;
 
     const forward = aimDir.clone().setY(0).normalize();
@@ -436,7 +453,10 @@ export class SpellSystem {
 
     // 5. Buff spells (Sanctuary Heal & Wind Surge)
     if (spell.castType === 'buff') {
-      if (spell.id === 'sanctuary_heal') {
+      if (spell.id === 'arcane_surge') {
+        this.arcaneAmp = { charges: ARCANE_SURGE_CHARGES, expiresAt: this.clock + ARCANE_SURGE_DURATION };
+        this.spawnBurst(origin.clone().add(new THREE.Vector3(0, 1, 0)), colorPrimary, 3.8, 0.8);
+      } else if (spell.id === 'sanctuary_heal') {
         this.callbacks.onHealPlayer(Math.round(55 + spellPower * 1.4), 70 + spellPower, spell.duration);
         this.spawnBurst(origin.clone().add(new THREE.Vector3(0, 1, 0)), '#fde047', 4.5, 0.7);
       } else if (spell.id === 'wind_surge') {
@@ -1173,6 +1193,7 @@ export class SpellSystem {
   }
 
   public update(dt: number, targets: SpellHitTarget[], playerPos?: THREE.Vector3): void {
+    this.clock += dt;
     for (const key of Object.keys(this.cooldowns)) {
       if (this.cooldowns[key] > 0) {
         this.cooldowns[key] = Math.max(0, this.cooldowns[key] - dt);
@@ -1326,7 +1347,7 @@ export class SpellSystem {
             finalForce += evalRes.extraForce;
             if (evalRes.triggerExplosion) {
               finalRadius = Math.max(finalRadius, evalRes.explosionRadius);
-              finalDmg = Math.max(finalDmg, evalRes.explosionDamage);
+              finalDmg = Math.max(finalDmg, Math.min(evalRes.explosionDamage, ER_SPELL_LIMITS.baseDamage.max));
             }
             if (evalRes.spawnFragments) {
               this.destruction.spawnDebrisBurst(p.pos, p.colorPrimary, 10);

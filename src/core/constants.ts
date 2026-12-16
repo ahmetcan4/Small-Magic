@@ -21,6 +21,7 @@ export const ELEMENT_COLORS: Record<ElementType, { primary: string; glow: string
   light: { primary: '#fef08a', glow: '#fde68a', label: 'Light' },
   darkness: { primary: '#9333ea', glow: '#c084fc', label: 'Darkness' },
   void: { primary: '#7c3aed', glow: '#a78bfa', label: 'Void' },
+  arcane: { primary: '#d946ef', glow: '#f0abfc', label: 'Arcane' },
   physical: { primary: '#e2e8f0', glow: '#cbd5e1', label: 'Physical' },
 };
 
@@ -104,4 +105,5 @@ export const MAGIC_ELEMENTS: MagicElement[] = [
   'light',
   'darkness',
   'void',
+  'arcane',
 ];
