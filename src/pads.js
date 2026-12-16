@@ -1,0 +1,67 @@
+// Controllers: which kind one is, and the marks its buttons are shown by. A button is named by where it is, not by
+// what is printed on it (south, east, west, north: the four on the right; l1, r1: the shoulders; l2, r2: the
+// triggers; l3, r3: the sticks pressed; start; ls, rs: the sticks; dpad), and drawn as the pad in hand has it: a
+// PlayStation pad's cross, circle, square and triangle, or another pad's A, B, X and Y.
+// The marks are flat and of the game's one gold (styles: `.pb` in index.html); they take their size from the text
+// they stand in.
+const SHAPES = {
+  south: '<path d="M5.2 5.2 L14.8 14.8 M14.8 5.2 L5.2 14.8"/>',
+  east: '<circle cx="10" cy="10" r="5.4"/>',
+  west: '<rect x="5" y="5" width="10" height="10"/>',
+  north: '<path d="M10 4.2 L15.8 14.6 H4.2 Z"/>',
+};
+const NAMES = {
+  ps: { l1: 'L1', r1: 'R1', l2: 'L2', r2: 'R2', l3: 'L3', r3: 'R3', start: 'Options', ls: 'Left stick', rs: 'Right stick', dpad: 'D-pad', book: 'Touchpad' },
+  xbox: { south: 'A', east: 'B', west: 'X', north: 'Y', l1: 'LB', r1: 'RB', l2: 'LT', r2: 'RT', l3: 'LS', r3: 'RS', start: 'Menu', ls: 'Left stick', rs: 'Right stick', dpad: 'D-pad', book: 'View' },
+};
+export const KINDS = [['auto', 'Auto'], ['ps', 'PlayStation'], ['xbox', 'Xbox']];
+
+/** Which kind a pad is, by what it calls itself: 'ps' or 'xbox' (any other is shown as an Xbox pad: A, B, X, Y). */
+export function kindOf(id = '') {
+  // (an Xbox pad first: Safari names one by its maker's name alone, "Xbox Wireless Controller Extended Gamepad", and
+  // Chrome on a Mac "Xbox Wireless Controller (... Vendor: 045e ...)": both were taken for a PlayStation pad's
+  // "Wireless Controller", and shown its shapes and its touchpad (#42))
+  if (/xbox|xinput|045e/i.test(id)) return 'xbox';
+  return /054c|playstation|dualshock|dualsense|wireless controller|ps[345]/i.test(id) ? 'ps' : 'xbox';
+}
+
+// (Safari, on an iPad, an iPhone or a Mac, never reports a PlayStation pad's touchpad (WebKit bug 288840): it names a
+// pad "<maker's name> Extended Gamepad", and there the book is the Create button (Share, on a DualShock 4), which it
+// does report, where an Xbox pad's View is)
+const bookOf = (k) => {
+  const id = k === 'ps' ? padNow()?.id ?? '' : '';
+  return / Gamepad$/.test(id) ? (/dualshock/i.test(id) ? 'Share' : 'Create') : NAMES[k].book;
+};
+
+/** The mark of a button, as HTML. */
+export function glyph(kind, button) {
+  const k = kind === 'ps' ? 'ps' : 'xbox';
+  if (k === 'ps' && SHAPES[button]) return `<span class="pb pbr"><svg viewBox="0 0 20 20">${SHAPES[button]}</svg></span>`;
+  const name = button === 'book' ? bookOf(k) : NAMES[k][button] ?? button;
+  if (['south', 'east', 'west', 'north'].includes(button)) return `<span class="pb pbr">${name}</span>`;
+  if (['ls', 'rs', 'dpad', 'start', 'book'].includes(button)) return `<span class="pb word">${name}</span>`;
+  return `<span class="pb pill">${name}</span>`;
+}
+
+/** The first pad plugged in, or null. */
+export function padNow() {
+  return [...(navigator.getGamepads?.() ?? [])].find((p) => p && p.connected) ?? null;
+}
+
+// (an axis is read as a stick only once it has been seen at rest in its middle: what a pad whose layout the browser
+// does not know reports among its sticks may be a trigger, a throttle or a pedal, resting at one end (read raw on
+// Windows, a DualShock 4's copies give L2 fourth, where the right stick's up and down is). Read as it came, such an axis
+// held the view looking straight up, faster than the mouse could bring it down, and said the pad was in hand all the
+// while: the likeliest reading of #51, "MOUSE IS STUCK AT THE TOP" (tools/look-check.mjs). A stick at rest is in its
+// middle at once.)
+const rested = new Map();
+/** A pad's axis `i` as a stick's (-1..1): 0 until it has once been in its middle. */
+export function axis(pad, i) {
+  const v = pad?.axes[i] ?? 0;
+  if (!pad) return 0;
+  const key = `${pad.index} ${pad.id}`;
+  let seen = rested.get(key);
+  if (!seen) rested.set(key, (seen = []));
+  if (Math.abs(v) < 0.25) seen[i] = true;
+  return seen[i] ? v : 0;
+}

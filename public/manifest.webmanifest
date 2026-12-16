@@ -1,0 +1,18 @@
+{
+  "name": "Small Magic: Eclipse",
+  "short_name": "Small Magic",
+  "description": "Cast 27 spells, battle colossal bosses, and duel rivals in an open twilight meadow.",
+  "start_url": ".",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0d0919",
+  "theme_color": "#0d0919",
+  "icons": [
+    {
+      "src": "ui/boss-sun-medal.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any"
+    }
+  ]
+}
