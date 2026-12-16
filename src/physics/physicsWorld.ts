@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { groundHeightAt, WORLD_HALF_SIZE } from '../world/terrain';
+import { createColliderDesc, shapeVolume, type ColliderShape } from './colliderShapes';
 
 export interface PhysicsBodyRecord {
   id: string;
@@ -17,6 +18,8 @@ export class PhysicsWorld {
   public world!: RAPIER.World;
   public bodies = new Map<string, PhysicsBodyRecord>();
   private initialized = false;
+  /** Soft cap on non-fixed bodies; spawners of optional bodies (debris, spell walls) should honour it. */
+  public maxDynamicBodies = 160;
 
   public async init(): Promise<void> {
     if (this.initialized) return;
@@ -63,21 +66,47 @@ export class PhysicsWorld {
     fixed = false,
     materialOpts?: { density?: number; friction?: number; restitution?: number },
   ): RAPIER.RigidBody {
+    return this.addBody(id, { type: 'cuboid', hx, hy, hz }, x, y, z, mass, kind, fixed, materialOpts);
+  }
+
+  /** Creates a rigid body with any supported collider shape (cuboid, sphere, cylinder, capsule, convex hull). */
+  public addBody(
+    id: string,
+    shape: ColliderShape,
+    x: number,
+    y: number,
+    z: number,
+    mass = 12,
+    kind: PhysicsBodyRecord['kind'] = 'prop',
+    fixed = false,
+    materialOpts?: { density?: number; friction?: number; restitution?: number },
+  ): RAPIER.RigidBody {
     const desc = fixed
       ? this.rapier.RigidBodyDesc.fixed().setTranslation(x, y, z)
       : this.rapier.RigidBodyDesc.dynamic()
           .setTranslation(x, y, z)
           .setLinearDamping(0.35)
-          .setAngularDamping(0.45);
+          .setAngularDamping(0.45)
+          .setCcdEnabled(true);
     const body = this.world.createRigidBody(desc);
-    const volumeDensity = Math.max(0.4, mass / Math.max(0.1, 8 * hx * hy * hz));
-    const collider = this.rapier.ColliderDesc.cuboid(hx, hy, hz)
+    const volumeDensity = Math.max(0.4, mass / Math.max(0.1, shapeVolume(shape)));
+    const collider = createColliderDesc(this.rapier, shape)
       .setDensity(materialOpts?.density ?? volumeDensity)
       .setRestitution(materialOpts?.restitution ?? 0.25)
       .setFriction(materialOpts?.friction ?? 0.75);
     this.world.createCollider(collider, body);
     this.bodies.set(id, { id, body, kind, mass });
     return body;
+  }
+
+  public dynamicBodyCount(): number {
+    let n = 0;
+    for (const rec of this.bodies.values()) if (!rec.body.isFixed()) n++;
+    return n;
+  }
+
+  public canSpawnDynamicBody(): boolean {
+    return this.dynamicBodyCount() < this.maxDynamicBodies;
   }
 
   public findNearestDynamicBody(
@@ -109,18 +138,56 @@ export class PhysicsWorld {
     rec.body.applyImpulse({ x: ix, y: iy, z: iz }, true);
   }
 
-  public setBodyHoldPosition(
+  /**
+   * Spring-damper hold: steers the body toward `target` by setting a velocity proportional to the
+   * displacement (clamped to `maxSpeed`). The body keeps colliding with the world, can be blocked by walls,
+   * and keeps momentum when released, so throws inherit the carry velocity.
+   */
+  public driveBodyToward(
     id: string,
-    pos: { x: number; y: number; z: number } | null,
-  ): void {
+    target: { x: number; y: number; z: number },
+    dt: number,
+    opts: { stiffness?: number; maxSpeed?: number; responsiveness?: number } = {},
+  ): number {
+    const rec = this.bodies.get(id);
+    if (!rec || rec.body.isFixed()) return 0;
+    const { stiffness = 14, maxSpeed = 24, responsiveness = 16 } = opts;
+    const t = rec.body.translation();
+    let vx = (target.x - t.x) * stiffness;
+    let vy = (target.y - t.y) * stiffness;
+    let vz = (target.z - t.z) * stiffness;
+    const speed = Math.hypot(vx, vy, vz);
+    if (speed > maxSpeed) {
+      const k = maxSpeed / speed;
+      vx *= k; vy *= k; vz *= k;
+    }
+    const cur = rec.body.linvel();
+    const a = 1 - Math.exp(-responsiveness * Math.max(0, dt));
+    rec.body.wakeUp();
+    rec.body.setLinvel(
+      { x: cur.x + (vx - cur.x) * a, y: cur.y + (vy - cur.y) * a, z: cur.z + (vz - cur.z) * a },
+      true,
+    );
+    // Damp spin while held so the object settles, but leave some rotation for feel.
+    const w = rec.body.angvel();
+    rec.body.setAngvel({ x: w.x * 0.9, y: w.y * 0.9, z: w.z * 0.9 }, true);
+    return Math.hypot(target.x - t.x, target.y - t.y, target.z - t.z);
+  }
+
+  /** Spins a body around the world Y axis using angular velocity (player-controlled rotation of held props). */
+  public spinBodyYaw(id: string, radiansPerSecond: number): void {
     const rec = this.bodies.get(id);
     if (!rec || rec.body.isFixed()) return;
-    if (pos) {
-      rec.body.wakeUp();
-      rec.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      rec.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-      rec.body.setTranslation(pos, true);
-    }
+    const w = rec.body.angvel();
+    rec.body.wakeUp();
+    rec.body.setAngvel({ x: w.x, y: radiansPerSecond, z: w.z }, true);
+  }
+
+  public getBodySpeed(id: string): number {
+    const rec = this.bodies.get(id);
+    if (!rec) return 0;
+    const v = rec.body.linvel();
+    return Math.hypot(v.x, v.y, v.z);
   }
 
   public setBodyFriction(id: string, friction: number): void {

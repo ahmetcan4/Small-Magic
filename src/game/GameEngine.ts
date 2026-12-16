@@ -222,6 +222,17 @@ export class GameEngine {
       },
     );
 
+    this.destruction.onThrownImpact = (pos, radius, damage, hitIds) => {
+      for (const t of [...this.enemies.getHitTargets(), ...this.bosses.getHitTargets()]) {
+        if (hitIds.has(t.id)) continue;
+        if (t.position.distanceTo(pos) > radius + t.radius) continue;
+        hitIds.add(t.id);
+        const kb = t.position.clone().sub(pos).setY(0.25).normalize().multiplyScalar(6);
+        t.applyHit(Math.round(damage), 'physical', false, kb);
+      }
+      this.audio.playSfx('explosion');
+    };
+
     // Player Astra & Camera
     const astraRig = createAstraRig(this.toonGradient);
     this.scene.add(astraRig.root);
@@ -1176,6 +1187,7 @@ export class GameEngine {
     }
 
     // Sync keyboard movement & arrow-look fallback
+    this.destruction.heldSpin = (this.keysPressed.has('KeyX') ? 1 : 0) - (this.keysPressed.has('KeyZ') ? 1 : 0);
     this.input.forward = this.keysPressed.has('KeyW');
     this.input.backward = this.keysPressed.has('KeyS');
     this.input.left = this.keysPressed.has('KeyA');

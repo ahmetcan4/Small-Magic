@@ -297,10 +297,19 @@ describe('Ethereal Requiem — Proof Suite (TEST 1 – TEST 11)', () => {
     const nearest = physics.findNearestDynamicBody({ x: -12.8, y: 1.5, z: 12 }, 4.5);
     expect(nearest?.id).toBe('grab_cube');
 
-    // Hold in front of Astra
-    physics.setBodyHoldPosition('grab_cube', { x: 0, y: 2.2, z: 3.0 });
-    expect(body.translation().x).toBeCloseTo(0, 3);
-    expect(body.translation().z).toBeCloseTo(3.0, 3);
+    // Hold in front of Astra: spring-driven, never teleported.
+    const target = { x: 0, y: 2.2, z: 3.0 };
+    physics.driveBodyToward('grab_cube', target, 1 / 60);
+    physics.step(1 / 60);
+    const afterOne = body.translation();
+    expect(Math.hypot(afterOne.x + 12, afterOne.z - 12)).toBeLessThan(2); // moved only a little
+    expect(afterOne.x).toBeLessThan(-8); // still far from target after one frame
+    for (let i = 0; i < 240; i++) {
+      physics.driveBodyToward('grab_cube', target, 1 / 60);
+      physics.step(1 / 60);
+    }
+    const held = body.translation();
+    expect(Math.hypot(held.x - target.x, held.y - target.y, held.z - target.z)).toBeLessThan(0.35);
 
     // Throw forward along -Z
     physics.applyImpulseToBody('grab_cube', 0, 8, -45);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { hullPointsFromPositions, type ColliderShape } from '../physics/colliderShapes';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { ElementType, MaterialType, RegionId } from '../core/types';
 import type { PhysicsWorld } from '../physics/physicsWorld';
@@ -62,6 +63,11 @@ export class DestructionSystem {
   public entities: DestructibleEntity[] = [];
   public heldEntityId: string | null = null;
   public particleCap = MAX_DEBRIS;
+  /** -1 / 0 / +1: player-controlled yaw spin of the held prop (set each frame by the engine). */
+  public heldSpin = 0;
+  /** Called while a thrown prop is moving fast; engine applies damage to enemies/bosses near `pos`. */
+  public onThrownImpact?: (pos: THREE.Vector3, radius: number, damage: number, hitIds: Set<string>) => void;
+  private thrown: { id: string; ttl: number; hitIds: Set<string> } | null = null;
 
   private debrisPool: PooledDebris[] = [];
   private group = new THREE.Group();
@@ -194,9 +200,15 @@ export class DestructionSystem {
       let fixed = false;
       let grabbable = true;
       let label = spec.label;
+      let shape: ColliderShape | undefined;
+      const hullOf = (geo: THREE.BufferGeometry, sc: [number, number, number] = [1, 1, 1]): ColliderShape => ({
+        type: 'convex',
+        points: hullPointsFromPositions(geo.getAttribute('position').array as ArrayLike<number>, sc),
+      });
 
       if (kind === 'pillar') {
         hx = 0.75; hy = 2.0; hz = 0.75; hp = 140; fixed = true; grabbable = false; label = 'Stone Pillar';
+        shape = { type: 'cylinder', halfHeight: 2.0, radius: 0.68 };
         const base = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 1.6), trimMat);
         base.position.y = -1.75;
         const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.68, 3.1, 8), stoneMat);
@@ -211,11 +223,14 @@ export class DestructionSystem {
         g.add(wall, top);
       } else if (kind === 'boulder') {
         hx = 0.85; hy = 0.8; hz = 0.85; hp = 135; mass = 26; label = 'Basalt Boulder';
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), stoneMat);
+        const rockGeo = new THREE.DodecahedronGeometry(0.95, 0);
+        const rock = new THREE.Mesh(rockGeo, stoneMat);
         rock.scale.set(1.05, 0.85, 0.95);
+        shape = hullOf(rockGeo, [1.05, 0.85, 0.95]);
         g.add(rock);
       } else if (kind === 'explosive_barrel') {
         hx = 0.52; hy = 0.7; hz = 0.52; hp = 35; mass = 9; label = 'Powder Barrel';
+        shape = { type: 'cylinder', halfHeight: 0.675, radius: 0.5 };
         const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.5, 1.35, 12), barrelMat);
         const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 6, 14), bandMat);
         ring1.rotation.x = Math.PI / 2;
@@ -235,8 +250,10 @@ export class DestructionSystem {
         g.add(cube, rim);
       } else if (kind === 'glass_prism') {
         hx = 0.55; hy = 0.9; hz = 0.55; hp = 22; mass = 5; label = 'Arcane Glass Prism';
-        const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), glassMat);
+        const prismGeo = new THREE.OctahedronGeometry(0.85, 0);
+        const prism = new THREE.Mesh(prismGeo, glassMat);
         prism.scale.set(0.85, 1.25, 0.85);
+        shape = hullOf(prismGeo, [0.85, 1.25, 0.85]);
         g.add(prism);
       } else if (kind === 'ice_block' || kind === 'ice_barrier') {
         hx = 0.72; hy = 0.72; hz = 0.72; hp = 55; mass = 11; label = 'Glacial Ice Block';
@@ -252,23 +269,30 @@ export class DestructionSystem {
         g.add(rim, pool);
       } else if (kind === 'cloth_banner') {
         hx = 0.6; hy = 1.05; hz = 0.35; hp = 28; mass = 3.5; label = 'Silk Banner Stand';
+        shape = { type: 'capsule', halfHeight: 0.7, radius: 0.32 };
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.0, 6), crateMat);
         const flag = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 0.08), clothMat);
         flag.position.y = 0.2;
         g.add(pole, flag);
       } else if (kind === 'sand_pile') {
         hx = 0.85; hy = 0.45; hz = 0.85; hp = 45; mass = 10; label = 'Dune Sand Pile';
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(1.0, 0.95, 8), sandMat);
+        const coneGeo = new THREE.ConeGeometry(1.0, 0.95, 8);
+        const cone = new THREE.Mesh(coneGeo, sandMat);
+        shape = hullOf(coneGeo);
         g.add(cone);
       } else if (kind === 'soil_mound') {
         hx = 0.85; hy = 0.48; hz = 0.85; hp = 60; mass = 12; label = 'Loam Soil Mound';
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.85, 8, 6), soilMat);
+        const domeGeo = new THREE.SphereGeometry(0.85, 8, 6);
+        const dome = new THREE.Mesh(domeGeo, soilMat);
         dome.scale.set(1.1, 0.65, 1.1);
+        shape = hullOf(domeGeo, [1.1, 0.65, 1.1]);
         g.add(dome);
       } else {
         hx = 0.6; hy = 1.3; hz = 0.6; hp = 95; fixed = true; grabbable = false; label = 'Aether Crystal Spire';
-        const spire = new THREE.Mesh(new THREE.OctahedronGeometry(0.9, 0), crystalMat);
+        const spireGeo = new THREE.OctahedronGeometry(0.9, 0);
+        const spire = new THREE.Mesh(spireGeo, crystalMat);
         spire.scale.set(0.65, 1.5, 0.65);
+        shape = hullOf(spireGeo, [0.65, 1.5, 0.65]);
         g.add(spire);
       }
 
@@ -296,14 +320,12 @@ export class DestructionSystem {
       g.position.set(x, bodyY, z);
       this.group.add(g);
 
-      const body = this.physics.addDynamicBox(
+      const body = this.physics.addBody(
         id,
+        shape ?? { type: 'cuboid', hx, hy, hz },
         x,
         bodyY,
         z,
-        hx,
-        hy,
-        hz,
         mass,
         'destructible',
         fixed,
@@ -416,6 +438,7 @@ export class DestructionSystem {
     if (!ent || ent.broken) return false;
     ent.body.wakeUp();
     if (throwVelocity) {
+      this.thrown = { id: ent.id, ttl: 3, hitIds: new Set<string>() };
       const mass = Math.max(4, MATERIAL_PROPERTIES[ent.material].density * 10);
       ent.body.applyImpulse(
         {
@@ -449,12 +472,13 @@ export class DestructionSystem {
     radius: number,
     damage: number,
     element: ElementType,
+    excludeId?: string,
   ): number {
     let brokenNow = 0;
     const conductiveHits: DestructibleEntity[] = [];
 
     for (const ent of this.entities) {
-      if (ent.broken) continue;
+      if (ent.broken || ent.id === excludeId) continue;
       const dist = ent.mesh.position.distanceTo(center);
       if (dist > radius + ent.radius) continue;
 
@@ -589,9 +613,29 @@ export class DestructionSystem {
           .clone()
           .add(new THREE.Vector3(0, 1.55, 0))
           .addScaledVector(playerForward, 2.35);
-        this.physics.setBodyHoldPosition(held.id, holdPos);
+        this.physics.driveBodyToward(held.id, holdPos, dt);
+        if (this.heldSpin !== 0) this.physics.spinBodyYaw(held.id, this.heldSpin * 4.5);
       } else {
         this.heldEntityId = null;
+      }
+    }
+
+    // Kinetic damage from thrown props: derived from real body speed and mass.
+    if (this.thrown) {
+      const th = this.thrown;
+      th.ttl -= dt;
+      const ent = this.entities.find((e) => e.id === th.id);
+      if (th.ttl <= 0 || !ent || ent.broken) {
+        this.thrown = null;
+      } else {
+        const speed = this.physics.getBodySpeed(ent.id);
+        if (speed > 7) {
+          const dmg = Math.min(160, Math.max(8, 0.5 * ent.body.mass() * speed * speed * 0.05));
+          this.onThrownImpact?.(ent.mesh.position, ent.radius + 0.6, dmg, th.hitIds);
+          this.damageInRadius(ent.mesh.position, ent.radius * 0.7, dmg * 0.5, 'physical', ent.id);
+        } else if (th.ttl < 2.5) {
+          this.thrown = null; // came to rest
+        }
       }
     }
 
