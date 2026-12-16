@@ -70,7 +70,13 @@ export function createStoneTexture(
 /**
  * Procedural soft radial contact shadow texture placed beneath characters/props.
  */
-export function createContactShadowTexture(): THREE.CanvasTexture {
+export function createContactShadowTexture(): THREE.Texture {
+  if (typeof document === 'undefined') {
+    // Headless environments (tests, SSR) have no canvas: use a tiny translucent texel instead.
+    const fallback = new THREE.DataTexture(new Uint8Array([5, 8, 18, 90]), 1, 1);
+    fallback.needsUpdate = true;
+    return fallback;
+  }
   const [canvas, ctx] = createCanvas(128);
   const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
   grad.addColorStop(0, 'rgba(5, 8, 18, 0.65)');

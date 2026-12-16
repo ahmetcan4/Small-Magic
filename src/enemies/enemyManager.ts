@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ElementType, EnemyClass, RegionId, StatusEffectType } from '../core/types';
 import { ELEMENT_COLORS } from '../core/constants';
 import {
+  armorMultiplier,
   computeElementalMultiplier,
   ENEMY_ARCHETYPES,
   WORLD_ENEMY_SPAWNS,
@@ -37,7 +38,21 @@ export interface ActiveEnemy {
   stunTimer: number;
   timeSlowTimer: number;
   lastHitElement: ElementType | null;
+  windupTimer: number;
+  blinkCooldown: number;
+  timeSinceHit: number;
 }
+
+export interface EnemyProjectile {
+  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  ttl: number;
+  damage: number;
+  active: boolean;
+}
+
+export const MAX_ENEMY_PROJECTILES = 24;
 
 export interface EnemyCallbacks {
   onEnemyDamaged: (
@@ -55,6 +70,7 @@ export class EnemyManager {
   public enemies: ActiveEnemy[] = [];
   private group = new THREE.Group();
   private contactTex = createContactShadowTexture();
+  public projectiles: EnemyProjectile[] = [];
 
   constructor(
     scene: THREE.Scene,
@@ -62,6 +78,13 @@ export class EnemyManager {
     private callbacks: EnemyCallbacks,
   ) {
     scene.add(this.group);
+    const projGeo = new THREE.SphereGeometry(0.34, 8, 8);
+    for (let i = 0; i < MAX_ENEMY_PROJECTILES; i++) {
+      const mesh = new THREE.Mesh(projGeo, new THREE.MeshBasicMaterial({ color: '#7dd3fc' }));
+      mesh.visible = false;
+      this.group.add(mesh);
+      this.projectiles.push({ mesh, pos: new THREE.Vector3(), vel: new THREE.Vector3(), ttl: 0, damage: 0, active: false });
+    }
     for (const sp of WORLD_ENEMY_SPAWNS) {
       this.spawnEnemy(sp.id, sp.cls, sp.region, sp.level, sp.x, sp.z);
     }
@@ -101,7 +124,24 @@ export class EnemyManager {
       emissiveIntensity: 0.7,
     });
 
-    if (cls === 'sky_wyvern') {
+    if (cls === 'training_dummy') {
+      const strawMat = new THREE.MeshToonMaterial({ color: '#ca8a04', gradientMap: this.toonGradient });
+      const woodMat = new THREE.MeshToonMaterial({ color: '#78350f', gradientMap: this.toonGradient });
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 2.1, 8), woodMat);
+      post.position.y = 1.05;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 1.0, 10), strawMat);
+      body.position.y = 1.35;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 10, 10), strawMat);
+      head.position.y = 2.1;
+      const arms = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.12), woodMat);
+      arms.position.y = 1.65;
+      const target = new THREE.Mesh(
+        new THREE.TorusGeometry(0.22, 0.05, 6, 16),
+        new THREE.MeshBasicMaterial({ color: '#ef4444' }),
+      );
+      target.position.set(0, 1.4, 0.43);
+      g.add(post, body, head, arms, target);
+    } else if (cls === 'sky_wyvern') {
       const torso = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.8, 7), mainMat);
       torso.rotation.x = Math.PI / 2;
       torso.position.y = 2.4;
@@ -154,7 +194,7 @@ export class EnemyManager {
     return g;
   }
 
-  private spawnEnemy(
+  public spawnEnemy(
     id: string,
     cls: EnemyClass,
     region: RegionId,
@@ -196,6 +236,9 @@ export class EnemyManager {
       stunTimer: 0,
       timeSlowTimer: 0,
       lastHitElement: null,
+      windupTimer: 0,
+      blinkCooldown: 3,
+      timeSinceHit: 99,
     });
   }
 
@@ -246,6 +289,9 @@ export class EnemyManager {
     const reactionResult = applyElementalReaction(enemy, element, statusDuration, mult);
     mult = reactionResult.multiplier;
 
+    mult *= armorMultiplier(enemy.archetype.armor, element);
+    enemy.timeSinceHit = 0;
+    if (enemy.windupTimer > 0 && knockback.lengthSq() > 25) enemy.windupTimer = 0; // heavy hits interrupt wind-ups
     const finalDmg = Math.max(1, Math.round(rawDamage * mult));
     enemy.hp = Math.max(0, enemy.hp - finalDmg);
     enemy.lastHitElement = element;
@@ -267,13 +313,14 @@ export class EnemyManager {
 
     if (enemy.hp <= 0) {
       enemy.aiState = 'dead';
-      enemy.respawnTimer = 24;
+      enemy.respawnTimer = enemy.archetype.attackStyle === 'dummy' ? 3 : 24;
       enemy.mesh.visible = false;
       this.callbacks.onEnemyDefeated(enemy);
     }
   }
 
   public update(dt: number, playerPos: THREE.Vector3, playerDead: boolean, detectMult = 1): void {
+    this.stepProjectiles(dt, playerPos, playerDead);
     for (const e of this.enemies) {
       if (e.aiState === 'dead') {
         e.respawnTimer -= dt;
@@ -325,6 +372,15 @@ export class EnemyManager {
       if (e.attackCooldown > 0) e.attackCooldown -= effDt;
       if (e.dodgeCooldown > 0) e.dodgeCooldown -= effDt;
 
+      e.timeSinceHit += dt;
+      if (e.archetype.attackStyle === 'dummy') {
+        // Training dummies never act; they recover when left alone so damage can be measured repeatedly.
+        if (e.timeSinceHit > 4 && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.25 * dt);
+        e.mesh.position.set(e.position.x, e.position.y, e.position.z);
+        continue;
+      }
+      if (e.blinkCooldown > 0) e.blinkCooldown -= effDt;
+
       // AI state transitions
       const detect = e.archetype.detectRange * detectMult;
       if (playerDead || distToPlayer > detect * 1.4) {
@@ -334,6 +390,7 @@ export class EnemyManager {
       } else if (distToPlayer <= detect) {
         e.aiState = 'chase';
       }
+      if (e.aiState !== 'attack') e.windupTimer = 0;
 
       if (e.aiState === 'patrol') {
         e.patrolAngle += effDt * 0.6;
@@ -355,6 +412,13 @@ export class EnemyManager {
         e.position.z += (dz / d) * e.archetype.moveSpeed * effDt;
         e.mesh.rotation.y = Math.atan2(dx, dz);
 
+        if (e.archetype.attackStyle === 'assassin' && e.blinkCooldown <= 0 && distToPlayer > 6 && distToPlayer < 16) {
+          // Shadow-step to the far side of the player, then strike.
+          e.blinkCooldown = 7;
+          e.position.x = playerPos.x + (dx / d) * 2.2;
+          e.position.z = playerPos.z + (dz / d) * 2.2;
+          e.attackCooldown = Math.min(e.attackCooldown, 0.15);
+        }
         if (e.archetype.canDodge && e.dodgeCooldown <= 0 && distToPlayer < 7 && Math.random() < 0.03) {
           e.dodgeCooldown = 4.0;
           e.velocity.x += (-dz / d) * 9;
@@ -364,9 +428,14 @@ export class EnemyManager {
         const dx = playerPos.x - e.position.x;
         const dz = playerPos.z - e.position.z;
         e.mesh.rotation.y = Math.atan2(dx, dz);
-        if (e.attackCooldown <= 0) {
-          e.attackCooldown = 1.65;
-          this.callbacks.onAttackPlayer(e.damage, e.position);
+        if (e.windupTimer > 0) {
+          e.windupTimer -= effDt;
+          // Telegraph: the body swells and pulses while the attack charges.
+          e.mesh.scale.setScalar(1 + 0.12 * Math.sin((1 - e.windupTimer) * 18) + 0.08);
+          if (e.windupTimer <= 0) this.resolveAttack(e, playerPos);
+        } else if (e.attackCooldown <= 0) {
+          e.windupTimer = e.archetype.windup ?? 0.45;
+          e.attackCooldown = 1.65 + e.windupTimer;
         }
       }
 
@@ -376,22 +445,59 @@ export class EnemyManager {
       e.velocity.x *= Math.pow(0.05, dt);
       e.velocity.z *= Math.pow(0.05, dt);
 
-      const floorY = groundHeightAt(e.position.x, e.position.z);
+      const floorY = groundHeightAt(e.position.x, e.position.z) + (e.archetype.flyHeight ?? 0);
       if (e.position.y <= floorY) {
         e.position.y = floorY;
         e.velocity.y = 0;
       }
 
-      const hover = e.archetype.isFlying ? Math.sin(performance.now() * 0.003 + e.patrolAngle) * 0.35 + 0.5 : 0;
+      const hover = e.archetype.isFlying ? Math.sin(performance.now() * 0.003 + e.patrolAngle) * 0.3 : 0;
       e.mesh.position.set(e.position.x, e.position.y + hover, e.position.z);
 
       // Tint feedback for frozen / burning
-      if (e.freezeTimer > 0) {
-        e.mesh.scale.setScalar(1.02);
-      } else {
-        e.mesh.scale.setScalar(1.0);
-      }
+      if (e.windupTimer <= 0) e.mesh.scale.setScalar(e.freezeTimer > 0 ? 1.02 : 1.0);
       void ELEMENT_COLORS;
+    }
+  }
+
+  /** Finishes a wind-up: melee swings must still be in range (so they can be dodged), ranged attacks launch a projectile. */
+  private resolveAttack(e: ActiveEnemy, playerPos: THREE.Vector3): void {
+    if (e.archetype.attackStyle === 'ranged') {
+      const p = this.projectiles.find((q) => !q.active);
+      if (!p) return;
+      p.active = true;
+      p.ttl = 3.2;
+      p.damage = e.damage;
+      p.pos.set(e.position.x, e.position.y + 1.4, e.position.z);
+      p.vel.set(playerPos.x - p.pos.x, playerPos.y + 1.0 - p.pos.y, playerPos.z - p.pos.z).normalize()
+        .multiplyScalar(e.archetype.projectileSpeed ?? 14);
+      (p.mesh.material as THREE.MeshBasicMaterial).color.set(ELEMENT_COLORS[e.archetype.element].primary);
+      p.mesh.position.copy(p.pos);
+      p.mesh.visible = true;
+      return;
+    }
+    const dist = Math.hypot(playerPos.x - e.position.x, playerPos.z - e.position.z);
+    if (dist <= e.archetype.attackRange * 1.3) {
+      this.callbacks.onAttackPlayer(e.damage, e.position);
+    }
+  }
+
+  public stepProjectiles(dt: number, playerPos: THREE.Vector3, playerDead: boolean): void {
+    for (const p of this.projectiles) {
+      if (!p.active) continue;
+      p.ttl -= dt;
+      p.pos.addScaledVector(p.vel, dt);
+      p.mesh.position.copy(p.pos);
+      const hitPlayer =
+        !playerDead &&
+        Math.hypot(p.pos.x - playerPos.x, p.pos.y - (playerPos.y + 1), p.pos.z - playerPos.z) < 1.15;
+      if (hitPlayer) {
+        this.callbacks.onAttackPlayer(p.damage, p.pos);
+      }
+      if (hitPlayer || p.ttl <= 0 || p.pos.y < groundHeightAt(p.pos.x, p.pos.z)) {
+        p.active = false;
+        p.mesh.visible = false;
+      }
     }
   }
 }

@@ -287,7 +287,8 @@ export type EnemyClass =
   | 'ice_elemental'
   | 'void_elemental'
   | 'sky_wyvern'
-  | 'arcane_beast';
+  | 'arcane_beast'
+  | 'training_dummy';
 
 export type BossId = 'ignis' | 'frost_queen' | 'void_emperor';
 

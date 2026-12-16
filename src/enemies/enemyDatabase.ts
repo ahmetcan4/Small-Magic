@@ -17,6 +17,23 @@ export interface EnemyArchetype {
   canDodge?: boolean;
   isElite?: boolean;
   lootItemIds: string[];
+  /** Combat behaviour. Defaults to melee. */
+  attackStyle?: 'melee' | 'ranged' | 'assassin' | 'dummy';
+  /** Seconds between starting an attack and it landing (the dodge window). */
+  windup?: number;
+  /** 0..0.8 damage reduction against non-piercing elements. */
+  armor?: number;
+  /** Hover altitude above the ground for flying enemies (their hit position rises with it). */
+  flyHeight?: number;
+  projectileSpeed?: number;
+}
+
+/** Elements that bypass armor. */
+export const ARMOR_PIERCING_ELEMENTS: readonly ElementType[] = ['earth', 'lightning', 'arcane', 'void'];
+
+export function armorMultiplier(armor: number | undefined, element: ElementType): number {
+  if (!armor || ARMOR_PIERCING_ELEMENTS.includes(element)) return 1;
+  return 1 - Math.min(0.8, Math.max(0, armor));
 }
 
 export const ENEMY_ARCHETYPES: Record<EnemyClass, EnemyArchetype> = {
@@ -33,6 +50,8 @@ export const ENEMY_ARCHETYPES: Record<EnemyClass, EnemyArchetype> = {
     detectRange: 18,
     xpReward: 42,
     goldReward: 18,
+    attackStyle: 'melee',
+    windup: 0.35,
     lootItemIds: ['potion_hp_small', 'mat_starlight_ore'],
   },
   shadow_stalker: {
@@ -49,6 +68,8 @@ export const ENEMY_ARCHETYPES: Record<EnemyClass, EnemyArchetype> = {
     xpReward: 58,
     goldReward: 25,
     canDodge: true,
+    attackStyle: 'assassin',
+    windup: 0.3,
     lootItemIds: ['potion_mana_small', 'mat_void_essence'],
   },
   arcane_beast: {
@@ -65,6 +86,8 @@ export const ENEMY_ARCHETYPES: Record<EnemyClass, EnemyArchetype> = {
     xpReward: 74,
     goldReward: 32,
     canDodge: true,
+    attackStyle: 'melee',
+    windup: 0.5,
     lootItemIds: ['mat_starlight_ore', 'potion_hp_small'],
   },
   dark_knight: {
@@ -81,6 +104,9 @@ export const ENEMY_ARCHETYPES: Record<EnemyClass, EnemyArchetype> = {
     xpReward: 125,
     goldReward: 55,
     isElite: true,
+    attackStyle: 'melee',
+    windup: 0.8,
+    armor: 0.55,
     lootItemIds: ['armor_knight_plate', 'potion_elixir', 'mat_void_essence'],
   },
   ice_elemental: {
@@ -97,6 +123,10 @@ export const ENEMY_ARCHETYPES: Record<EnemyClass, EnemyArchetype> = {
     xpReward: 115,
     goldReward: 48,
     isFlying: true,
+    attackStyle: 'ranged',
+    windup: 0.7,
+    flyHeight: 1.4,
+    projectileSpeed: 15,
     lootItemIds: ['mat_frost_shard', 'potion_mana_small'],
   },
   fire_elemental: {
@@ -113,6 +143,8 @@ export const ENEMY_ARCHETYPES: Record<EnemyClass, EnemyArchetype> = {
     xpReward: 165,
     goldReward: 72,
     isElite: true,
+    attackStyle: 'melee',
+    windup: 0.6,
     lootItemIds: ['mat_ember_core', 'potion_elixir'],
   },
   sky_wyvern: {
@@ -129,7 +161,27 @@ export const ENEMY_ARCHETYPES: Record<EnemyClass, EnemyArchetype> = {
     xpReward: 155,
     goldReward: 68,
     isFlying: true,
+    attackStyle: 'ranged',
+    windup: 0.65,
+    flyHeight: 2.4,
+    projectileSpeed: 17,
     lootItemIds: ['mat_ember_core', 'mat_frost_shard'],
+  },
+  training_dummy: {
+    cls: 'training_dummy',
+    name: 'Training Dummy',
+    element: 'physical',
+    weakness: 'fire',
+    resistance: 'void',
+    baseHp: 420,
+    baseDamage: 0,
+    moveSpeed: 0,
+    attackRange: 0,
+    detectRange: 0,
+    xpReward: 0,
+    goldReward: 0,
+    attackStyle: 'dummy',
+    lootItemIds: [],
   },
   void_elemental: {
     cls: 'void_elemental',
@@ -146,6 +198,11 @@ export const ENEMY_ARCHETYPES: Record<EnemyClass, EnemyArchetype> = {
     goldReward: 110,
     isElite: true,
     isFlying: true,
+    attackStyle: 'ranged',
+    windup: 0.8,
+    flyHeight: 1.8,
+    projectileSpeed: 14,
+    armor: 0.25,
     lootItemIds: ['mat_void_essence', 'potion_elixir'],
   },
 };
@@ -161,6 +218,8 @@ export interface EnemySpawnPoint {
 
 export const WORLD_ENEMY_SPAWNS: EnemySpawnPoint[] = [
   // Aetheria outskirts (starter combat sandbox)
+  { id: 'en_ae_dummy1', cls: 'training_dummy', region: 'aetheria', level: 1, x: 7, z: 17 },
+  { id: 'en_ae_dummy2', cls: 'training_dummy', region: 'aetheria', level: 1, x: 11, z: 19 },
   { id: 'en_ae_1', cls: 'goblin_raider', region: 'aetheria', level: 2, x: -24, z: 12 },
   { id: 'en_ae_2', cls: 'goblin_raider', region: 'aetheria', level: 3, x: 24, z: 10 },
   { id: 'en_ae_3', cls: 'shadow_stalker', region: 'aetheria', level: 5, x: -20, z: -22 },
